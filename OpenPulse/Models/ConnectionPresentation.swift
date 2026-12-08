@@ -37,7 +37,7 @@ enum ConnectionPresentation {
         if isBluetoothOff { return "Bluetooth is off" }
         if isConnected && isReady { return "Connected" }
         if isConnected { return "Finishing connection" }
-        return "Looking for your Pulsetto"
+        return "Looking for your device"
     }
 
     /// Guidance under the empty-state title.
@@ -60,7 +60,7 @@ enum ConnectionPresentation {
             let percent = max(0, min(100, pct))
             if BatteryPresentation.isEmpty(percent: pct) {
                 return noted(
-                    "Battery is empty — charge your Pulsetto before a session.",
+                    "Battery is empty — charge your device before a session.",
                     confirmed: batterySampleConfirmed
                 )
             }

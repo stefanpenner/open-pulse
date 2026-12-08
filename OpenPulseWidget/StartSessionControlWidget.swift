@@ -14,6 +14,6 @@ struct StartSessionControlWidget: ControlWidget {
             }
         }
         .displayName("Start Open Pulse")
-        .description("Starts a session when your Pulsetto is connected.")
+        .description("Starts a session when your device is connected.")
     }
 }

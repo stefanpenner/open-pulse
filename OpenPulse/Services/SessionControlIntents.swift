@@ -85,7 +85,7 @@ struct ResumeOpenPulseSessionIntent: LiveActivityIntent {
 struct StartOpenPulseSessionIntent: AppIntent {
     static let title: LocalizedStringResource = "Start session"
     static let description = IntentDescription(
-        "Starts an Open Pulse session when your Pulsetto is connected. Privacy-first — no accounts."
+        "Starts an Open Pulse session when your device is connected. Privacy-first — no accounts."
     )
     static let openAppWhenRun: Bool = true
 

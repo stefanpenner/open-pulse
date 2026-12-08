@@ -95,7 +95,7 @@ struct StatusBarView: View {
             } else if vm.ble.isConnected && vm.ble.isReady {
                 connectionChip(
                     icon: nil,
-                    text: compact ? "Pulsetto" : ConnectionPresentation.chipText(
+                    text: ConnectionPresentation.chipText(
                         isBluetoothOff: false, isConnected: true, isReady: true
                     ),
                     color: compact ? Theme.textPrimary : Theme.textSecondary,

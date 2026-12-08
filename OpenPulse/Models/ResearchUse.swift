@@ -146,5 +146,5 @@ enum ResearchSafety {
         action: "The tick-tock and the taps use this beat."
     )
 
-    static let disclaimer = "For general wellness only. Not a medical treatment."
+    static let disclaimer = "For general wellness only. Not a medical device or treatment."
 }

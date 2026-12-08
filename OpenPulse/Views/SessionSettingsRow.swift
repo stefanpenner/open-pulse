@@ -220,6 +220,27 @@ struct SessionPrivacySettingsSheet: View {
                     .wellnessContentSurface(in: .rect(cornerRadius: Theme.cornerCard))
                     .accessibilityHint("Shows the safety rules and how research and user feedback shaped the app.")
 
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("LEGAL")
+                            .font(Theme.sectionLabel)
+                            .foregroundStyle(Theme.textTertiary)
+                            .tracking(1.5)
+                            .accessibilityAddTraits(.isHeader)
+
+                        Text("For general wellness device control only. Open Pulse is not a medical device and does not diagnose, treat, cure, or prevent any disease. Do not use with implanted medical devices such as a pacemaker, or against your hardware maker’s safety instructions.")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Open Pulse is an independent, unofficial open-source app under the MIT License. It is not made by, endorsed by, or affiliated with Pulsetto or Nintendo. Pulsetto, Joy-Con, and Apple Health are trademarks of their respective owners.")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .wellnessContentSurface(in: .rect(cornerRadius: Theme.cornerCard))
+
                     DeviceInfoFooter(ble: vm.ble)
                 }
                 .padding(16)

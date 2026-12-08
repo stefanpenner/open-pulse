@@ -36,7 +36,7 @@ struct OnboardingView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .accessibilityAddTraits(.isHeader)
 
-                    Text("Private control for your Pulsetto.\nNo accounts. No tracking.")
+                    Text("Independent Bluetooth control.\nNo accounts. No tracking.")
                         .font(.body)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -64,7 +64,7 @@ struct OnboardingView: View {
                     onboardingRow(
                         icon: "antenna.radiowaves.left.and.right",
                         title: "Connect your device",
-                        detail: "Turn on Bluetooth and keep your Pulsetto nearby — it connects automatically."
+                        detail: "Turn on Bluetooth and keep your compatible device nearby — it connects automatically."
                     )
                 }
                 .padding(20)
@@ -79,12 +79,12 @@ struct OnboardingView: View {
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
-                Text("For general wellness only — not a medical treatment.")
+                Text("For general wellness only — not a medical device.\nIndependent open-source app, not affiliated with Pulsetto.")
                     .font(.caption)
                     .foregroundStyle(Theme.textTertiary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("For general wellness only, not a medical treatment")
+                    .accessibilityLabel("For general wellness only, not a medical device. Independent open-source app, not affiliated with Pulsetto.")
 
                 Button(action: onContinue) {
                     Text("Continue")

@@ -43,7 +43,7 @@ struct ConnectionPresentationTests {
         ) == "Finishing connection")
         #expect(ConnectionPresentation.emptyTitle(
             isBluetoothOff: false, isConnected: false, isReady: false
-        ) == "Looking for your Pulsetto")
+        ) == "Looking for your device")
     }
 
     @Test("Empty-state details guide the user")

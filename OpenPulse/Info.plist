@@ -18,7 +18,7 @@
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Open Pulse needs Bluetooth to connect to your Pulsetto for short wellness sessions.</string>
+	<string>Open Pulse uses Bluetooth to connect to your compatible neck-worn wellness device for short sessions.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Open Pulse only saves completed breathing sessions as Mindful Minutes and does not read your Apple Health data.</string>
 	<key>NSHealthUpdateUsageDescription</key>

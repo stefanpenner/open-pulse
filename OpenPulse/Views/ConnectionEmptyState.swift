@@ -20,7 +20,7 @@ struct ConnectionEmptyState: View {
 
     private var detail: String {
         if vm.ble.isBluetoothUnauthorized {
-            return "Allow Bluetooth in Settings so Open Pulse can find your Pulsetto."
+            return "Allow Bluetooth in Settings so Open Pulse can find your device."
         }
         return ConnectionPresentation.emptyDetail(
             isBluetoothOff: vm.ble.isBluetoothOff,
