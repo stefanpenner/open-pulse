@@ -81,12 +81,20 @@ struct IntensityWaveView: View {
             context.fill(
                 fillPath,
                 with: .linearGradient(
-                    Gradient(colors: [accentColor.opacity(0.16), .clear]),
+                    Gradient(colors: [accentColor.opacity(0.18), Theme.accentCerulean.opacity(0.06), .clear]),
                     startPoint: CGPoint(x: size.width / 2, y: midY - amp),
                     endPoint: CGPoint(x: size.width / 2, y: size.height)
                 )
             )
-            context.stroke(path, with: .color(accentColor.opacity(0.78)), lineWidth: 1.75)
+            context.stroke(
+                path,
+                with: .linearGradient(
+                    Gradient(colors: [Theme.accentCerulean.opacity(0.75), accentColor.opacity(0.92), Theme.accentCerulean.opacity(0.75)]),
+                    startPoint: CGPoint(x: 0, y: midY),
+                    endPoint: CGPoint(x: size.width, y: midY)
+                ),
+                lineWidth: 1.9
+            )
         }
     }
 }

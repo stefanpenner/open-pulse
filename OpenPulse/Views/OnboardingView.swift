@@ -14,13 +14,13 @@ struct OnboardingView: View {
                         Circle()
                             .fill(
                                 RadialGradient(
-                                    colors: [Theme.accentTeal.opacity(0.24), .clear],
+                                    colors: [Theme.accentTeal.opacity(0.28), Theme.accentCerulean.opacity(0.12), .clear],
                                     center: .center,
                                     startRadius: 6,
-                                    endRadius: 46
+                                    endRadius: 48
                                 )
                             )
-                            .frame(width: 88, height: 88)
+                            .frame(width: 92, height: 92)
                             .accessibilityHidden(true)
 
                         Image(systemName: "waveform.path.ecg")

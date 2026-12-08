@@ -186,12 +186,17 @@ struct StrengthCardView: View {
         let activeLevel = liveEffectiveLevel ?? vm.strength
         let isLit = level <= activeLevel
         let isTargetCap = liveEffectiveLevel != nil && level > activeLevel && level <= vm.strength
+        let barGradient = LinearGradient(
+            colors: [accentColor, Theme.accentCerulean.opacity(0.92)],
+            startPoint: .top,
+            endPoint: .bottom
+        )
 
         RoundedRectangle(cornerRadius: 4, style: .continuous)
             .fill(
                 isLit
-                    ? accentColor
-                    : (isTargetCap ? accentColor.opacity(0.28) : Color.white.opacity(0.11))
+                    ? AnyShapeStyle(barGradient)
+                    : AnyShapeStyle(isTargetCap ? accentColor.opacity(0.26) : Theme.accentCerulean.opacity(0.13))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -201,7 +206,7 @@ struct StrengthCardView: View {
                     )
             )
             .shadow(
-                color: (isLit && !reduceMotion) ? accentColor.opacity(0.38) : .clear,
+                color: (isLit && !reduceMotion) ? accentColor.opacity(0.36) : .clear,
                 radius: isLit ? 5 : 0
             )
             .frame(maxWidth: .infinity)

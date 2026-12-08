@@ -101,14 +101,14 @@ struct PrecisionDialView: View {
 
     var body: some View {
         ZStack {
-            // Soft ambient mode halo behind the instrument dial
+            // Soft ambient aqua-to-cerulean halo behind the instrument dial
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [dialAccent.opacity(isActive ? 0.16 : 0.10), .clear],
+                        colors: [dialAccent.opacity(isActive ? 0.20 : 0.14), Theme.accentCerulean.opacity(0.06), .clear],
                         center: .center,
-                        startRadius: 24,
-                        endRadius: dialDiameter * 0.62
+                        startRadius: 20,
+                        endRadius: dialDiameter * 0.64
                     )
                 )
                 .frame(width: dialDiameter * 1.18, height: dialDiameter * 1.18)
@@ -116,10 +116,17 @@ struct PrecisionDialView: View {
 
             // Inner instrument face
             Circle()
-                .fill(Theme.contentHeroFill.opacity(0.88))
+                .fill(Theme.contentHeroFill.opacity(0.90))
                 .overlay(
                     Circle()
-                        .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Theme.surfaceBorderTop, Theme.surfaceBorderBottom],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 1
+                        )
                 )
                 .frame(width: dialDiameter - 44, height: dialDiameter - 44)
                 .accessibilityHidden(true)
@@ -318,16 +325,17 @@ private struct DialTickRing: View {
 
                 let color: Color
                 let width: CGFloat
+                let tint = (i % 15 == 0) ? accentColor : (i < 30 ? accentColor : Theme.accentCerulean)
                 if isActive {
                     let lit = i <= activeTicks && activeTicks > 0
                     color = lit
-                        ? accentColor.opacity(isMajor ? 0.98 : 0.85)
+                        ? tint.opacity(isMajor ? 0.98 : 0.86)
                         : Color.white.opacity(isMajor ? 0.18 : 0.09)
                     width = isMajor ? 2.2 : 1.35
                 } else {
                     color = isMajor
-                        ? accentColor.opacity(0.55)
-                        : Color.white.opacity(0.12)
+                        ? tint.opacity(0.62)
+                        : Theme.accentCerulean.opacity(0.16)
                     width = isMajor ? 2.2 : 1.25
                 }
 

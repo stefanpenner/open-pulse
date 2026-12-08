@@ -27,12 +27,12 @@ struct ContentView: View {
             Theme.backgroundGradient
                 .ignoresSafeArea()
 
-            // Soft mode-tinted bloom — Tide Glass: depth without sugar-high gloss
+            // Layered aqua-to-cerulean ambient bloom matching the Resonance Ribbon icon
             RadialGradient(
-                colors: [accentColor.opacity(Theme.modeBloomOpacity), .clear],
-                center: .top,
-                startRadius: 40,
-                endRadius: 420
+                colors: [accentColor.opacity(Theme.modeBloomOpacity), Theme.accentCerulean.opacity(0.08), .clear],
+                center: UnitPoint(x: 0.5, y: 0.28),
+                startRadius: 30,
+                endRadius: 390
             )
             .ignoresSafeArea()
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: vm.selectedMode)

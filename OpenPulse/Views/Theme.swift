@@ -1,29 +1,43 @@
 import SwiftUI
 
 enum Theme {
-    // Background gradient — OLED-true obsidian for dark-room / Sleep comfort
-    static let backgroundTop = Color(hex: 0x000000)
-    static let backgroundBottom = Color(hex: 0x05070C)
+    // Background gradient — deep abyssal obsidian-navy matching the Resonance Ribbon icon
+    static let backgroundTop = Color(hex: 0x030711)
+    static let backgroundBottom = Color(hex: 0x071121)
 
-    // Ink for bright luminous accent CTA pills (WCAG AAA contrast on accentTeal/Cyan/Mint/Amber)
-    static let onAccentInk = Color(hex: 0x051319)
+    // Ink for bright luminous accent CTA pills (WCAG AAA contrast on aqua/cerulean fills)
+    static let onAccentInk = Color(hex: 0x03131C)
 
-    // Hairline borders for Precision Dial surfaces
-    static let surfaceBorderTop = Color.white.opacity(0.12)
-    static let surfaceBorderBottom = Color.white.opacity(0.03)
-    static let surfaceDivider = Color.white.opacity(0.07)
+    // Hairline borders with cool aqua-to-cerulean glass specular sheen
+    static let surfaceBorderTop = Color(hex: 0x7CECE2, opacity: 0.14)
+    static let surfaceBorderBottom = Color(hex: 0x1D8FE8, opacity: 0.06)
+    static let surfaceDivider = Color(hex: 0x7CECE2, opacity: 0.08)
 
-    // Accent colors
-    static let accentTeal = Color(hex: 0x00E5CC)
-    static let accentBlue = Color(hex: 0x4A90E2)
+    // Accent colors — luminous aqua crest + ocean cerulean trough (Resonance Ribbon palette)
+    static let accentTeal = Color(hex: 0x2CEAD8)
+    static let accentCerulean = Color(hex: 0x1D8FE8)
+    static let accentBlue = Color(hex: 0x2D96F2)
     static let accentRed = Color(hex: 0xEF4444)
 
     // Mode accent colors
-    static let accentPurple = Color(hex: 0xA855F7)
-    static let accentAmber = Color(hex: 0xF59E0B)
-    static let accentCyan = Color(hex: 0x06B6D4)
+    static let accentPurple = Color(hex: 0x9B7CF8)
+    static let accentAmber = Color(hex: 0xF5A524)
+    static let accentCyan = Color(hex: 0x12C9E6)
     static let accentMint = Color(hex: 0x34D399)
-    static let accentIndigo = Color(hex: 0x818CF8)
+    static let accentIndigo = Color(hex: 0x6E8BFF)
+
+    /// Signature aqua-to-cerulean liquid glass gradient harmonized with the app icon.
+    static func resonanceGradient(
+        accent: Color = accentTeal,
+        startPoint: UnitPoint = .leading,
+        endPoint: UnitPoint = .trailing
+    ) -> LinearGradient {
+        LinearGradient(
+            colors: [accent, accentCerulean],
+            startPoint: startPoint,
+            endPoint: endPoint
+        )
+    }
 
     // Text (WCAG AA ≥ 4.5:1 against solidSurfaceElevated #222C42 and backgroundBottom #141B2D)
     static let textPrimary = Color.white
@@ -78,14 +92,14 @@ enum Theme {
     /// Active remaining time at accessibility sizes (glasses-off / stim-on).
     static let heroTimerA11y = Font.system(.title, design: .monospaced).weight(.semibold)
 
-    /// Subtle mode glow behind the precision dial.
-    static let modeBloomOpacity: Double = 0.13
+    /// Ambient lagoon glow behind the precision dial.
+    static let modeBloomOpacity: Double = 0.17
     /// Precision dial / instrument inner fill.
-    static let contentHeroFill = Color(hex: 0x0B0F17)
+    static let contentHeroFill = Color(hex: 0x070F1D)
 
     /// Solid surfaces for hardware cards & Reduce Transparency fallback.
-    static let solidSurface = Color(hex: 0x0E121B)
-    static let solidSurfaceElevated = Color(hex: 0x141926)
+    static let solidSurface = Color(hex: 0x0A1324)
+    static let solidSurfaceElevated = Color(hex: 0x0F1C31)
 }
 
 // MARK: - Reduce Transparency glass fallback
