@@ -1,10 +1,32 @@
 import Foundation
+import OSLog
 import UserNotifications
+
+// MARK: - Testable seam (VM lifecycle unit tests)
+
+/// Opt-in daily reminder scheduling surface. Production uses `UNUserNotificationCenter`;
+/// tests inject a recording double so unit tests never touch system notifications.
+@MainActor
+protocol SessionReminderScheduling: AnyObject {
+    func reschedule(enabled: Bool, morningHour: Int, eveningHour: Int)
+}
+
+@MainActor
+final class SystemSessionReminderScheduler: SessionReminderScheduling {
+    func reschedule(enabled: Bool, morningHour: Int, eveningHour: Int) {
+        SessionReminderScheduler.reschedule(
+            enabled: enabled,
+            morningHour: morningHour,
+            eveningHour: eveningHour
+        )
+    }
+}
 
 /// Opt-in local session reminders — no streak shame, no tracking, on-device only.
 enum SessionReminderScheduler {
     static let morningID = "openpulse.reminder.morning"
     static let eveningID = "openpulse.reminder.evening"
+    private static let logger = Logger(subsystem: "io.github.stefanpenner.OpenPulse", category: "Notifications")
 
     /// Quiet wellness body (unit-tested). Never “you missed a day”.
     static func body() -> String {
@@ -58,6 +80,10 @@ enum SessionReminderScheduler {
         comps.minute = 0
         let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: true)
         let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-        center.add(request, withCompletionHandler: nil)
+        center.add(request) { error in
+            if let error {
+                logger.error("Failed to schedule reminder \(id): \(error.localizedDescription)")
+            }
+        }
     }
 }

@@ -10,6 +10,8 @@
 		3EBD0C7EDD800FA443D888BA /* AutonomicState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E87518493F691B82D92474E8 /* AutonomicState.swift */; };
 		B10000000000000000000001 /* OpenPulseApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* OpenPulseApp.swift */; };
 		B10000000000000000000002 /* BLEConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* BLEConstants.swift */; };
+		B10000000000000000000096 /* BLEPacketParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000096 /* BLEPacketParser.swift */; };
+		B20000000000000000000096 /* BLEPacketParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000096 /* BLEPacketParserTests.swift */; };
 		B10000000000000000000003 /* BluetoothManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* BluetoothManager.swift */; };
 		B10000000000000000000004 /* SessionViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* SessionViewModel.swift */; };
 		B10000000000000000000005 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* ContentView.swift */; };
@@ -18,10 +20,13 @@
 		B10000000000000000000009 /* ActionButtonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000009 /* ActionButtonView.swift */; };
 		B1000000000000000000000A /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000A /* Theme.swift */; };
 		B1000000000000000000000B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000B /* Assets.xcassets */; };
+		B10000000000000000000095 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000095 /* PrivacyInfo.xcprivacy */; };
+		B30000000000000000000095 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000095 /* PrivacyInfo.xcprivacy */; };
 		B1000000000000000000000C /* StimulationMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000D /* StimulationMode.swift */; };
 		B1000000000000000000000D /* ModeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000000E /* ModeEngine.swift */; };
 		B1000000000000000000000F /* BreathingGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* BreathingGuideView.swift */; };
 		B10000000000000000000011 /* HeroTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* HeroTimerView.swift */; };
+		B100000000000000000000F1 /* PrecisionDialView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F1 /* PrecisionDialView.swift */; };
 		B10000000000000000000012 /* SessionSettingsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* SessionSettingsRow.swift */; };
 		B10000000000000000000013 /* IdleSessionLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* IdleSessionLayout.swift */; };
 		B10000000000000000000014 /* ActiveSessionLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* ActiveSessionLayout.swift */; };
@@ -62,6 +67,13 @@
 		B30000000000000000000006 /* SessionControlIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* SessionControlIntents.swift */; };
 		B20000000000000000000008 /* WriteEpochFenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* WriteEpochFenceTests.swift */; };
 		B10000000000000000000027 /* LiveActivityPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* LiveActivityPresentation.swift */; };
+		B10000000000000000000097 /* ConnectionPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000097 /* ConnectionPresentation.swift */; };
+		B10000000000000000000098 /* BatteryPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000098 /* BatteryPresentation.swift */; };
+		B10000000000000000000099 /* StrengthPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000099 /* StrengthPresentation.swift */; };
+		B1000000000000000000009A /* SessionRestorePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000009A /* SessionRestorePolicy.swift */; };
+		B1000000000000000000009B /* PersistedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000009B /* PersistedSession.swift */; };
+		B2000000000000000000009B /* PersistedSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000009B /* PersistedSessionTests.swift */; };
+		B30000000000000000000099 /* StrengthPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000099 /* StrengthPresentation.swift */; };
 		B20000000000000000000009 /* LiveActivityPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000009 /* LiveActivityPresentationTests.swift */; };
 		B10000000000000000000028 /* SoftStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000028 /* SoftStart.swift */; };
 		B2000000000000000000000A /* SoftStartTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000A /* SoftStartTests.swift */; };
@@ -69,6 +81,7 @@
 		B20000000000000000000010 /* JoyConTapperTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* JoyConTapperTests.swift */; };
 		B20000000000000000000051 /* JoyConViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000051 /* JoyConViewModelTests.swift */; };
 		B20000000000000000000050 /* JoyConRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000050 /* JoyConRoutingTests.swift */; };
+		B20000000000000000000060 /* ResearchUseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* ResearchUseTests.swift */; };
 		B20000000000000000000040 /* DeviceModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000040 /* DeviceModeTests.swift */; };
 		B20000000000000000000041 /* DeviceModeSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000041 /* DeviceModeSessionTests.swift */; };
 		B10000000000000000000070 /* DeviceMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000070 /* DeviceMode.swift */; };
@@ -76,6 +89,8 @@
 		B10000000000000000000033 /* BilateralTicks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* BilateralTicks.swift */; };
 		B10000000000000000000040 /* JoyConTapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000040 /* JoyConTapper.swift */; };
 		B10000000000000000000080 /* JoyConPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000080 /* JoyConPairing.swift */; };
+		B10000000000000000000090 /* ResearchUse.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000090 /* ResearchUse.swift */; };
+		B10000000000000000000091 /* ResearchSafetySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000091 /* ResearchSafetySheet.swift */; };
 		B10000000000000000000041 /* JoyConHaptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* JoyConHaptics.swift */; };
 		B10000000000000000000034 /* LinkQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* LinkQuality.swift */; };
 		B10000000000000000000060 /* DeviceInfoParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000060 /* DeviceInfoParser.swift */; };
@@ -112,6 +127,8 @@
 /* Begin PBXFileReference section */
 		A10000000000000000000001 /* OpenPulseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPulseApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000002 /* BLEConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEConstants.swift; sourceTree = "<group>"; };
+		A10000000000000000000096 /* BLEPacketParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEPacketParser.swift; sourceTree = "<group>"; };
+		A20000000000000000000096 /* BLEPacketParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BLEPacketParserTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* BluetoothManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothManager.swift; sourceTree = "<group>"; };
 		A10000000000000000000004 /* SessionViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionViewModel.swift; sourceTree = "<group>"; };
 		A10000000000000000000005 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -121,10 +138,12 @@
 		A1000000000000000000000A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		A1000000000000000000000B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000000000000000000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A10000000000000000000095 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A1000000000000000000000D /* StimulationMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StimulationMode.swift; sourceTree = "<group>"; };
 		A1000000000000000000000E /* ModeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeEngine.swift; sourceTree = "<group>"; };
 		A10000000000000000000010 /* BreathingGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreathingGuideView.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 /* HeroTimerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroTimerView.swift; sourceTree = "<group>"; };
+		A100000000000000000000F1 /* PrecisionDialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionDialView.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* SessionSettingsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSettingsRow.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* IdleSessionLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleSessionLayout.swift; sourceTree = "<group>"; };
 		A10000000000000000000014 /* ActiveSessionLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveSessionLayout.swift; sourceTree = "<group>"; };
@@ -143,6 +162,7 @@
 		A30000000000000000000001 /* OpenPulseWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenPulseWidgetBundle.swift; sourceTree = "<group>"; };
 		A30000000000000000000002 /* SessionLiveActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLiveActivityWidget.swift; sourceTree = "<group>"; };
 		A30000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A30000000000000000000095 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D30000000000000000000001 /* OpenPulseWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OpenPulseWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000001 /* ModeEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeEngineTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000002 /* SessionViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionViewModelTests.swift; sourceTree = "<group>"; };
@@ -165,6 +185,12 @@
 		A10000000000000000000026 /* WriteEpochFence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WriteEpochFence.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* WriteEpochFenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WriteEpochFenceTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000027 /* LiveActivityPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityPresentation.swift; sourceTree = "<group>"; };
+		A10000000000000000000097 /* ConnectionPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPresentation.swift; sourceTree = "<group>"; };
+		A10000000000000000000098 /* BatteryPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryPresentation.swift; sourceTree = "<group>"; };
+		A10000000000000000000099 /* StrengthPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrengthPresentation.swift; sourceTree = "<group>"; };
+		A1000000000000000000009A /* SessionRestorePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionRestorePolicy.swift; sourceTree = "<group>"; };
+		A1000000000000000000009B /* PersistedSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSession.swift; sourceTree = "<group>"; };
+		A2000000000000000000009B /* PersistedSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistedSessionTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* LiveActivityPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivityPresentationTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000028 /* SoftStart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftStart.swift; sourceTree = "<group>"; };
 		A2000000000000000000000A /* SoftStartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftStartTests.swift; sourceTree = "<group>"; };
@@ -172,6 +198,7 @@
 		A20000000000000000000010 /* JoyConTapperTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConTapperTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000051 /* JoyConViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConViewModelTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000050 /* JoyConRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConRoutingTests.swift; sourceTree = "<group>"; };
+		A20000000000000000000060 /* ResearchUseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchUseTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000040 /* DeviceModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceModeTests.swift; sourceTree = "<group>"; };
 		A20000000000000000000041 /* DeviceModeSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceModeSessionTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000070 /* DeviceMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceMode.swift; sourceTree = "<group>"; };
@@ -179,6 +206,8 @@
 		A10000000000000000000033 /* BilateralTicks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BilateralTicks.swift; sourceTree = "<group>"; };
 		A10000000000000000000040 /* JoyConTapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConTapper.swift; sourceTree = "<group>"; };
 		A10000000000000000000080 /* JoyConPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConPairing.swift; sourceTree = "<group>"; };
+		A10000000000000000000090 /* ResearchUse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchUse.swift; sourceTree = "<group>"; };
+		A10000000000000000000091 /* ResearchSafetySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchSafetySheet.swift; sourceTree = "<group>"; };
 		A10000000000000000000041 /* JoyConHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoyConHaptics.swift; sourceTree = "<group>"; };
 		A10000000000000000000034 /* LinkQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkQuality.swift; sourceTree = "<group>"; };
 		A10000000000000000000060 /* DeviceInfoParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInfoParser.swift; sourceTree = "<group>"; };
@@ -234,6 +263,7 @@
 			children = (
 				A10000000000000000000001 /* OpenPulseApp.swift */,
 				A1000000000000000000000C /* Info.plist */,
+				A10000000000000000000095 /* PrivacyInfo.xcprivacy */,
 				A1000000000000000000000B /* Assets.xcassets */,
 				C10000000000000000000009 /* Resources */,
 				C10000000000000000000003 /* Models */,
@@ -255,6 +285,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000002 /* BLEConstants.swift */,
+				A10000000000000000000096 /* BLEPacketParser.swift */,
 				A1000000000000000000000D /* StimulationMode.swift */,
 				A1000000000000000000000E /* ModeEngine.swift */,
 				A10000000000000000000028 /* SoftStart.swift */,
@@ -265,11 +296,17 @@
 				A10000000000000000000023 /* SessionSafety.swift */,
 				A1000000000000000000001F /* SessionActivityAttributes.swift */,
 				A10000000000000000000027 /* LiveActivityPresentation.swift */,
+				A10000000000000000000097 /* ConnectionPresentation.swift */,
+				A10000000000000000000098 /* BatteryPresentation.swift */,
+				A10000000000000000000099 /* StrengthPresentation.swift */,
+				A1000000000000000000009A /* SessionRestorePolicy.swift */,
+				A1000000000000000000009B /* PersistedSession.swift */,
 				A1000000000000000000002F /* BreathPhasePresentation.swift */,
 				A10000000000000000000030 /* AmbientAudioPolicy.swift */,
 				A10000000000000000000033 /* BilateralTicks.swift */,
 				A10000000000000000000040 /* JoyConTapper.swift */,
 				A10000000000000000000080 /* JoyConPairing.swift */,
+				A10000000000000000000090 /* ResearchUse.swift */,
 				A10000000000000000000070 /* DeviceMode.swift */,
 				A10000000000000000000034 /* LinkQuality.swift */,
 				A10000000000000000000060 /* DeviceInfoParser.swift */,
@@ -311,11 +348,13 @@
 			children = (
 				A10000000000000000000005 /* ContentView.swift */,
 				A10000000000000000000006 /* StatusBarView.swift */,
+				A10000000000000000000091 /* ResearchSafetySheet.swift */,
 				A10000000000000000000008 /* StrengthCardView.swift */,
 				A10000000000000000000009 /* ActionButtonView.swift */,
 				A1000000000000000000000A /* Theme.swift */,
 				A10000000000000000000010 /* BreathingGuideView.swift */,
 				A10000000000000000000011 /* HeroTimerView.swift */,
+				A100000000000000000000F1 /* PrecisionDialView.swift */,
 				A10000000000000000000012 /* SessionSettingsRow.swift */,
 				A10000000000000000000013 /* IdleSessionLayout.swift */,
 				A10000000000000000000014 /* ActiveSessionLayout.swift */,
@@ -344,6 +383,7 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000001 /* ModeEngineTests.swift */,
+				A2000000000000000000009B /* PersistedSessionTests.swift */,
 				A20000000000000000000002 /* SessionViewModelTests.swift */,
 				A20000000000000000000003 /* AppPreferencesTests.swift */,
 				A20000000000000000000004 /* MockDeviceTransport.swift */,
@@ -354,9 +394,11 @@
 				A20000000000000000000009 /* LiveActivityPresentationTests.swift */,
 				A2000000000000000000000A /* SoftStartTests.swift */,
 				A2000000000000000000000D /* BilateralTicksTests.swift */,
+				A20000000000000000000096 /* BLEPacketParserTests.swift */,
 				A20000000000000000000010 /* JoyConTapperTests.swift */,
 				A20000000000000000000051 /* JoyConViewModelTests.swift */,
 				A20000000000000000000050 /* JoyConRoutingTests.swift */,
+				A20000000000000000000060 /* ResearchUseTests.swift */,
 				A20000000000000000000040 /* DeviceModeTests.swift */,
 				A20000000000000000000041 /* DeviceModeSessionTests.swift */,
 				A2000000000000000000000E /* LinkQualityTests.swift */,
@@ -375,6 +417,7 @@
 				A30000000000000000000002 /* SessionLiveActivityWidget.swift */,
 				A30000000000000000000008 /* StartSessionControlWidget.swift */,
 				A30000000000000000000004 /* Info.plist */,
+				A30000000000000000000095 /* PrivacyInfo.xcprivacy */,
 			);
 			path = OpenPulseWidget;
 			sourceTree = "<group>";
@@ -478,6 +521,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B1000000000000000000000B /* Assets.xcassets in Resources */,
+				B10000000000000000000095 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -485,6 +529,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B30000000000000000000095 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -497,6 +542,7 @@
 			files = (
 				B10000000000000000000001 /* OpenPulseApp.swift in Sources */,
 				B10000000000000000000002 /* BLEConstants.swift in Sources */,
+				B10000000000000000000096 /* BLEPacketParser.swift in Sources */,
 				B10000000000000000000003 /* BluetoothManager.swift in Sources */,
 				B10000000000000000000004 /* SessionViewModel.swift in Sources */,
 				B10000000000000000000005 /* ContentView.swift in Sources */,
@@ -510,6 +556,7 @@
 				B1000000000000000000000F /* BreathingGuideView.swift in Sources */,
 				3EBD0C7EDD800FA443D888BA /* AutonomicState.swift in Sources */,
 				B10000000000000000000011 /* HeroTimerView.swift in Sources */,
+				B100000000000000000000F1 /* PrecisionDialView.swift in Sources */,
 				B10000000000000000000012 /* SessionSettingsRow.swift in Sources */,
 				B10000000000000000000013 /* IdleSessionLayout.swift in Sources */,
 				B10000000000000000000014 /* ActiveSessionLayout.swift in Sources */,
@@ -528,6 +575,11 @@
 				B1000000000000000000002C /* SessionEndNotifier.swift in Sources */,
 				B1000000000000000000001F /* SessionActivityAttributes.swift in Sources */,
 				B10000000000000000000027 /* LiveActivityPresentation.swift in Sources */,
+				B10000000000000000000097 /* ConnectionPresentation.swift in Sources */,
+				B10000000000000000000098 /* BatteryPresentation.swift in Sources */,
+				B10000000000000000000099 /* StrengthPresentation.swift in Sources */,
+				B1000000000000000000009A /* SessionRestorePolicy.swift in Sources */,
+				B1000000000000000000009B /* PersistedSession.swift in Sources */,
 				B10000000000000000000020 /* DeviceTransport.swift in Sources */,
 				B10000000000000000000025 /* DeviceState.swift in Sources */,
 				B10000000000000000000021 /* MindfulMinutesStore.swift in Sources */,
@@ -542,6 +594,8 @@
 				B10000000000000000000033 /* BilateralTicks.swift in Sources */,
 				B10000000000000000000040 /* JoyConTapper.swift in Sources */,
 				B10000000000000000000080 /* JoyConPairing.swift in Sources */,
+				B10000000000000000000090 /* ResearchUse.swift in Sources */,
+				B10000000000000000000091 /* ResearchSafetySheet.swift in Sources */,
 				B10000000000000000000041 /* JoyConHaptics.swift in Sources */,
 				B10000000000000000000070 /* DeviceMode.swift in Sources */,
 				B10000000000000000000034 /* LinkQuality.swift in Sources */,
@@ -555,6 +609,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B20000000000000000000001 /* ModeEngineTests.swift in Sources */,
+				B2000000000000000000009B /* PersistedSessionTests.swift in Sources */,
 				B20000000000000000000003 /* AppPreferencesTests.swift in Sources */,
 				B20000000000000000000002 /* SessionViewModelTests.swift in Sources */,
 				B20000000000000000000004 /* MockDeviceTransport.swift in Sources */,
@@ -565,9 +620,11 @@
 				B20000000000000000000009 /* LiveActivityPresentationTests.swift in Sources */,
 				B2000000000000000000000A /* SoftStartTests.swift in Sources */,
 				B2000000000000000000000D /* BilateralTicksTests.swift in Sources */,
+				B20000000000000000000096 /* BLEPacketParserTests.swift in Sources */,
 				B20000000000000000000010 /* JoyConTapperTests.swift in Sources */,
 				B20000000000000000000051 /* JoyConViewModelTests.swift in Sources */,
 				B20000000000000000000050 /* JoyConRoutingTests.swift in Sources */,
+				B20000000000000000000060 /* ResearchUseTests.swift in Sources */,
 				B20000000000000000000040 /* DeviceModeTests.swift in Sources */,
 				B20000000000000000000041 /* DeviceModeSessionTests.swift in Sources */,
 				B2000000000000000000000E /* LinkQualityTests.swift in Sources */,
@@ -585,6 +642,7 @@
 				B30000000000000000000002 /* SessionLiveActivityWidget.swift in Sources */,
 				B30000000000000000000003 /* SessionActivityAttributes.swift in Sources */,
 				B30000000000000000000005 /* LiveActivityPresentation.swift in Sources */,
+				B30000000000000000000099 /* StrengthPresentation.swift in Sources */,
 				B30000000000000000000006 /* SessionControlIntents.swift in Sources */,
 				B30000000000000000000007 /* OpenPulseIntentRelay.swift in Sources */,
 				B30000000000000000000008 /* StartSessionControlWidget.swift in Sources */,
@@ -749,13 +807,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OpenPulse/OpenPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OpenPulse/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Open Pulse";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Open Pulse needs Bluetooth to connect to your Pulsetto device for vagal stimulation sessions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -784,13 +841,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = OpenPulse/OpenPulse.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OpenPulse/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Open Pulse";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Open Pulse needs Bluetooth to connect to your Pulsetto device for vagal stimulation sessions.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -817,7 +873,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -839,7 +895,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -862,11 +918,11 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OpenPulseWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = OpenPulseWidget;
+				INFOPLIST_KEY_CFBundleDisplayName = "Open Pulse";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -893,11 +949,11 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 6;
 				DEVELOPMENT_TEAM = T93925EZUT;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = OpenPulseWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = OpenPulseWidget;
+				INFOPLIST_KEY_CFBundleDisplayName = "Open Pulse";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (

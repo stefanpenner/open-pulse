@@ -176,8 +176,8 @@ struct LiveActivityPresentationTests {
         #expect(
             LiveActivityPresentation.controlAction(
                 isPaused: false, isRunning: true, pendingDeviceOff: true, isLinkReady: true
-            ) == .stop,
-            "Running with pending off — Stop escape, not no control"
+            ) == .pause,
+            "Running with durable kill-safety pendingDeviceOff still offers Pause when link is ready"
         )
         #expect(
             LiveActivityPresentation.controlAction(

@@ -131,4 +131,15 @@ struct MindfulSessionRangeTests {
         )
         #expect(ranges.isEmpty)
     }
+
+    @Test("Resolve forwards custom minSeconds to fallback path")
+    func resolveForwardsMinSeconds() {
+        let ranges = MindfulSessionRange.resolve(
+            segments: [],
+            activeSeconds: 45,
+            end: Date(),
+            minSeconds: 60
+        )
+        #expect(ranges.isEmpty)
+    }
 }

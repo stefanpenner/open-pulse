@@ -341,7 +341,7 @@ struct SleepEngine: ModeEngine {
             ? phaseLengthSeconds
             : Self.phaseLength(totalDuration: totalDuration)
         guard len > 0 else { return 0 }
-        return min(elapsed / len, 4)
+        return max(0, min(elapsed / len, 4))
     }
 
     private func fadeStrength(elapsed: Int, totalDuration: Int, baseStrength: Int) -> Int {
@@ -587,105 +587,115 @@ struct SleepEngine: ModeEngine {
 }
 
 // MARK: - Focus Engine
-// Left channel (A), 30s on / 30s off
-// Soft-start every on-window (comfort re-entry after rest — App Store feedback)
-// BLE reconnect soft only after user pause (mid-session drop stays full)
+// MARK: - Duty Cycle Engine (shared by Focus and Headache)
+// Periodic on/off engine with soft-start on every on-window re-entry and soft-resume after user pause.
 
-struct FocusEngine: ModeEngine {
-    static let onSeconds = 30
-    static let cycleSeconds = 60
+struct DutyCycleEngine: ModeEngine {
+    struct Config: Equatable, Sendable {
+        let onSeconds: Int
+        let cycleSeconds: Int
+        let channelCommand: String
+        let activeChannel: ActiveChannel
+        let initialWasOn: Bool
+        let easingPrefix: String
+        let onPrefix: String
+        let offPrefix: String
+    }
 
-    private var wasOn = false
+    let config: Config
+    private var wasOn: Bool
     private var soft = SoftStartState()
     private var softResume = SoftResumeGate()
 
+    init(config: Config) {
+        self.config = config
+        self.wasOn = config.initialWasOn
+    }
+
     private func isOnPhase(elapsed: Int) -> Bool {
-        (elapsed % Self.cycleSeconds) < Self.onSeconds
+        (max(0, elapsed) % config.cycleSeconds) < config.onSeconds
     }
 
     mutating func start(baseStrength: Int, totalDuration: Int) -> [String] {
         wasOn = true
         softResume.reset()
         let initial = soft.begin(target: baseStrength, atElapsed: 0)
-        return [BLEConstants.leftChannelCommand, BLEConstants.strengthCommand(initial)]
+        return [config.channelCommand, BLEConstants.strengthCommand(initial)]
     }
 
     mutating func tick(elapsed: Int, totalDuration: Int, baseStrength: Int) -> ModeTickResult {
         var commands: [String] = []
-        let on = isOnPhase(elapsed: elapsed)
+        let clampedElapsed = max(0, elapsed)
+        let on = isOnPhase(elapsed: clampedElapsed)
+        let cyclePos = clampedElapsed % config.cycleSeconds
 
         // Off edge first so soft window does not run while resting
         if !on && wasOn {
             commands.append(BLEConstants.deactivateCommand)
-            wasOn = on
+            wasOn = false
             soft.complete(syncedTo: baseStrength)
-            let cyclePos = elapsed % Self.cycleSeconds
-            let secsLeft = Self.cycleSeconds - cyclePos
+            let secsLeft = config.cycleSeconds - cyclePos
             return ModeTickResult(
                 commands: commands,
                 isStimulationActive: false,
                 effectiveStrength: 0,
                 activeChannel: .off,
-                statusText: "Resting · Off (\(secsLeft)s)"
+                statusText: "\(config.offPrefix) (\(secsLeft)s)"
             )
         }
 
         // On edge after rest — soft re-entry (local elapsed from this edge)
         if on && !wasOn {
-            let initial = soft.begin(target: baseStrength, atElapsed: elapsed)
-            commands.append(BLEConstants.leftChannelCommand)
+            let initial = soft.begin(target: baseStrength, atElapsed: clampedElapsed)
+            commands.append(config.channelCommand)
             commands.append(BLEConstants.strengthCommand(initial))
-            wasOn = on
-            let cyclePos = elapsed % Self.cycleSeconds
-            let secsLeft = Self.onSeconds - cyclePos
-            let easing = soft.isEasing(elapsed: elapsed, target: baseStrength)
+            wasOn = true
+            let secsLeft = max(0, config.onSeconds - cyclePos)
+            let easing = soft.isEasing(elapsed: clampedElapsed, target: baseStrength)
             return ModeTickResult(
                 commands: commands,
                 isStimulationActive: true,
                 effectiveStrength: easing ? initial : nil,
-                activeChannel: .left,
+                activeChannel: config.activeChannel,
                 isEasing: easing,
                 statusText: easing
-                    ? "Left channel · Easing in (\(max(0, secsLeft))s)"
-                    : "Left channel · On (\(max(0, secsLeft))s)"
+                    ? "\(config.easingPrefix) (\(secsLeft)s)"
+                    : "\(config.onPrefix) (\(secsLeft)s)"
             )
         }
 
         // Soft steps during on-window
         if on {
-            if let stepped = soft.stepIfNeeded(elapsed: elapsed, target: baseStrength) {
+            if let stepped = soft.stepIfNeeded(elapsed: clampedElapsed, target: baseStrength) {
                 commands.append(BLEConstants.strengthCommand(stepped))
             }
-            if soft.isEasing(elapsed: elapsed, target: baseStrength) {
-                let current = soft.displayLevel(elapsed: elapsed, target: baseStrength)
+            if soft.isEasing(elapsed: clampedElapsed, target: baseStrength) {
+                let current = soft.displayLevel(elapsed: clampedElapsed, target: baseStrength)
                     ?? SoftStart.initialStrength(target: baseStrength)
-                wasOn = on
-                let cyclePos = elapsed % Self.cycleSeconds
-                let secsLeft = Self.onSeconds - cyclePos
+                wasOn = true
+                let secsLeft = max(0, config.onSeconds - cyclePos)
                 return ModeTickResult(
                     commands: commands,
                     isStimulationActive: true,
                     effectiveStrength: current < StrengthPresentation.clamp(baseStrength) ? current : nil,
-                    activeChannel: .left,
+                    activeChannel: config.activeChannel,
                     isEasing: true,
-                    statusText: "Left channel · Easing in (\(max(0, secsLeft))s)"
+                    statusText: "\(config.easingPrefix) (\(secsLeft)s)"
                 )
             }
             soft.complete(syncedTo: baseStrength)
         }
 
         wasOn = on
-
-        let cyclePos = elapsed % Self.cycleSeconds
-        let secsLeft = on ? Self.onSeconds - cyclePos : Self.cycleSeconds - cyclePos
+        let secsLeft = on ? config.onSeconds - cyclePos : config.cycleSeconds - cyclePos
         let status = on
-            ? "Left channel · On (\(secsLeft)s)"
-            : "Resting · Off (\(secsLeft)s)"
+            ? "\(config.onPrefix) (\(secsLeft)s)"
+            : "\(config.offPrefix) (\(secsLeft)s)"
         return ModeTickResult(
             commands: commands,
             isStimulationActive: on,
             effectiveStrength: on ? nil : 0,
-            activeChannel: on ? .left : .off,
+            activeChannel: on ? config.activeChannel : .off,
             statusText: status
         )
     }
@@ -694,8 +704,8 @@ struct FocusEngine: ModeEngine {
         let on = isOnPhase(elapsed: elapsed)
         wasOn = on
         if on {
-            let level = softResume.reconnectLevel(soft: &soft, elapsed: elapsed, target: baseStrength)
-            return [BLEConstants.leftChannelCommand, BLEConstants.strengthCommand(level)]
+            let level = softResume.reconnectLevel(soft: &soft, elapsed: max(0, elapsed), target: baseStrength)
+            return [config.channelCommand, BLEConstants.strengthCommand(level)]
         } else {
             softResume.reset()
             soft.complete(syncedTo: baseStrength)
@@ -720,6 +730,39 @@ struct FocusEngine: ModeEngine {
         guard let s = snapshot else { return }
         soft.apply(s)
     }
+}
+
+// Left channel (A), 30s on / 30s off
+struct FocusEngine: ModeEngine {
+    static let onSeconds = 30
+    static let cycleSeconds = 60
+
+    private var core = DutyCycleEngine(config: .init(
+        onSeconds: FocusEngine.onSeconds,
+        cycleSeconds: FocusEngine.cycleSeconds,
+        channelCommand: BLEConstants.leftChannelCommand,
+        activeChannel: .left,
+        initialWasOn: false,
+        easingPrefix: "Left channel · Easing in",
+        onPrefix: "Left channel · On",
+        offPrefix: "Resting · Off"
+    ))
+
+    mutating func start(baseStrength: Int, totalDuration: Int) -> [String] {
+        core.start(baseStrength: baseStrength, totalDuration: totalDuration)
+    }
+    mutating func tick(elapsed: Int, totalDuration: Int, baseStrength: Int) -> ModeTickResult {
+        core.tick(elapsed: elapsed, totalDuration: totalDuration, baseStrength: baseStrength)
+    }
+    mutating func reconnectCommands(elapsed: Int, totalDuration: Int, baseStrength: Int) -> [String] {
+        core.reconnectCommands(elapsed: elapsed, totalDuration: totalDuration, baseStrength: baseStrength)
+    }
+    mutating func noteUserStrength(_ strength: Int, previousBase: Int?) {
+        core.noteUserStrength(strength, previousBase: previousBase)
+    }
+    mutating func notePaused() { core.notePaused() }
+    func softSnapshot() -> SoftStartSnapshot? { core.softSnapshot() }
+    mutating func applySoftSnapshot(_ snapshot: SoftStartSnapshot?) { core.applySoftSnapshot(snapshot) }
 }
 
 // MARK: - Pain Relief Engine
@@ -836,141 +879,36 @@ struct PainReliefEngine: ModeEngine {
 
 // MARK: - Headache Engine
 // Bilateral (D), high intensity, 2-min on / 30s pause / repeat
-// Research-inspired comfort burst pattern (wellness framing only)
-// BLE reconnect soft only after user pause (mid-session drop stays full)
-
 struct HeadacheEngine: ModeEngine {
     private static let burstDuration = 120   // 2 minutes on
-    private static let pauseDuration = 30    // 30 seconds off
     private static let cycleLength = 150     // 2:30 total cycle
 
-    private var wasOn = true
-    private var soft = SoftStartState()
-    private var softResume = SoftResumeGate()
-
-    private func isOnPhase(elapsed: Int) -> Bool {
-        (elapsed % Self.cycleLength) < Self.burstDuration
-    }
+    private var core = DutyCycleEngine(config: .init(
+        onSeconds: HeadacheEngine.burstDuration,
+        cycleSeconds: HeadacheEngine.cycleLength,
+        channelCommand: BLEConstants.activateCommand,
+        activeChannel: .bilateral,
+        initialWasOn: true,
+        easingPrefix: "Burst · Easing in",
+        onPrefix: "Bilateral · Stimulating",
+        offPrefix: "Pause · Rest"
+    ))
 
     mutating func start(baseStrength: Int, totalDuration: Int) -> [String] {
-        wasOn = true
-        softResume.reset()
-        let initial = soft.begin(target: baseStrength)
-        return [BLEConstants.activateCommand, BLEConstants.strengthCommand(initial)]
+        core.start(baseStrength: baseStrength, totalDuration: totalDuration)
     }
-
     mutating func tick(elapsed: Int, totalDuration: Int, baseStrength: Int) -> ModeTickResult {
-        var commands: [String] = []
-        let on = isOnPhase(elapsed: elapsed)
-
-        // Off edge
-        if !on && wasOn {
-            commands.append(BLEConstants.deactivateCommand)
-            wasOn = on
-            soft.complete(syncedTo: baseStrength)
-            let cyclePos = elapsed % Self.cycleLength
-            let secsLeft = Self.cycleLength - cyclePos
-            return ModeTickResult(
-                commands: commands,
-                isStimulationActive: false,
-                effectiveStrength: 0,
-                activeChannel: .off,
-                statusText: "Pause · Rest (\(secsLeft)s)"
-            )
-        }
-
-        // On edge after pause — soft re-entry for comfort
-        if on && !wasOn {
-            let initial = soft.begin(target: baseStrength, atElapsed: elapsed)
-            commands.append(BLEConstants.activateCommand)
-            commands.append(BLEConstants.strengthCommand(initial))
-            wasOn = on
-            let cyclePos = elapsed % Self.cycleLength
-            let secsLeft = Self.burstDuration - cyclePos
-            let easing = soft.isEasing(elapsed: elapsed, target: baseStrength)
-            return ModeTickResult(
-                commands: commands,
-                isStimulationActive: true,
-                effectiveStrength: easing ? initial : nil,
-                activeChannel: .bilateral,
-                isEasing: easing,
-                statusText: easing
-                    ? "Burst · Easing in (\(max(0, secsLeft))s)"
-                    : "Bilateral · Stimulating (\(max(0, secsLeft))s)"
-            )
-        }
-
-        // Soft steps during burst
-        if on {
-            if let stepped = soft.stepIfNeeded(elapsed: elapsed, target: baseStrength) {
-                commands.append(BLEConstants.strengthCommand(stepped))
-            }
-            if soft.isEasing(elapsed: elapsed, target: baseStrength) {
-                let current = soft.displayLevel(elapsed: elapsed, target: baseStrength)
-                    ?? SoftStart.initialStrength(target: baseStrength)
-                wasOn = on
-                let cyclePos = elapsed % Self.cycleLength
-                let secsLeft = Self.burstDuration - cyclePos
-                return ModeTickResult(
-                    commands: commands,
-                    isStimulationActive: true,
-                    effectiveStrength: current < StrengthPresentation.clamp(baseStrength) ? current : nil,
-                    activeChannel: .bilateral,
-                    isEasing: true,
-                    statusText: "Burst · Easing in (\(max(0, secsLeft))s)"
-                )
-            }
-            soft.complete(syncedTo: baseStrength)
-        }
-
-        wasOn = on
-
-        let cyclePos = elapsed % Self.cycleLength
-        let secsLeft = on ? Self.burstDuration - cyclePos : Self.cycleLength - cyclePos
-        let status = on
-            ? "Bilateral · Stimulating (\(secsLeft)s)"
-            : "Pause · Rest (\(secsLeft)s)"
-
-        return ModeTickResult(
-            commands: commands,
-            isStimulationActive: on,
-            effectiveStrength: on ? nil : 0,
-            activeChannel: on ? .bilateral : .off,
-            statusText: status
-        )
+        core.tick(elapsed: elapsed, totalDuration: totalDuration, baseStrength: baseStrength)
     }
-
     mutating func reconnectCommands(elapsed: Int, totalDuration: Int, baseStrength: Int) -> [String] {
-        let on = isOnPhase(elapsed: elapsed)
-        // Match Focus: sync edge state so next tick does not re-fire on/off
-        wasOn = on
-        if on {
-            let level = softResume.reconnectLevel(soft: &soft, elapsed: elapsed, target: baseStrength)
-            return [BLEConstants.activateCommand, BLEConstants.strengthCommand(level)]
-        } else {
-            softResume.reset()
-            soft.complete(syncedTo: baseStrength)
-            return [BLEConstants.deactivateCommand]
-        }
+        core.reconnectCommands(elapsed: elapsed, totalDuration: totalDuration, baseStrength: baseStrength)
     }
-
     mutating func noteUserStrength(_ strength: Int, previousBase: Int?) {
-        _ = previousBase
-        soft.noteExternalStrength(strength)
+        core.noteUserStrength(strength, previousBase: previousBase)
     }
-
-    mutating func notePaused() {
-        wasOn = false
-        softResume.arm()
-        soft.complete()
-    }
-
-    func softSnapshot() -> SoftStartSnapshot? { soft.snapshot() }
-
-    mutating func applySoftSnapshot(_ snapshot: SoftStartSnapshot?) {
-        guard let s = snapshot else { return }
-        soft.apply(s)
-    }
+    mutating func notePaused() { core.notePaused() }
+    func softSnapshot() -> SoftStartSnapshot? { core.softSnapshot() }
+    mutating func applySoftSnapshot(_ snapshot: SoftStartSnapshot?) { core.applySoftSnapshot(snapshot) }
 }
 
 // MARK: - Respiratory-Gated Engine (shared by Calm and Meditation)
@@ -1006,7 +944,7 @@ struct RespiratoryGatedEngine: ModeEngine {
     }
 
     private func cyclePosition(elapsed: Int) -> Int {
-        elapsed % cycle.cycleLength
+        max(0, elapsed) % cycle.cycleLength
     }
 
     /// BLE stimulation fires `rampLeadTime` seconds before hold starts,
@@ -1147,6 +1085,11 @@ struct RespiratoryGatedEngine: ModeEngine {
     mutating func notePaused() {
         softResume.arm()
         soft.complete()
+    }
+
+    mutating func noteUserStrength(_ strength: Int, previousBase: Int?) {
+        _ = previousBase
+        soft.noteExternalStrength(strength)
     }
 
     func softSnapshot() -> SoftStartSnapshot? { soft.snapshot() }

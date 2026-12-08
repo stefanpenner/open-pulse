@@ -81,6 +81,16 @@ final class MockDeviceTransport: DeviceState {
     }
 }
 
+/// Recording double for daily session reminders (no UNUserNotificationCenter in unit tests).
+@MainActor
+final class RecordingSessionReminderScheduler: SessionReminderScheduling {
+    private(set) var calls: [(enabled: Bool, morningHour: Int, eveningHour: Int)] = []
+
+    func reschedule(enabled: Bool, morningHour: Int, eveningHour: Int) {
+        calls.append((enabled, morningHour, eveningHour))
+    }
+}
+
 /// A view model wired to fakes only. Real ActivityKit, HealthKit, notifications, and audio
 /// make slow sync calls to iOS (about 3 s per Live Activity start), so tests must not touch them.
 @MainActor
@@ -88,6 +98,7 @@ func testVM(
     defaults: UserDefaults,
     ble: DeviceState,
     endNotifier: (any SessionEndNotifying)? = nil,
+    reminderScheduler: (any SessionReminderScheduling)? = nil,
     mindfulStore: (any MindfulMinutesWriting)? = nil,
     liveActivity: (any SessionLiveActivityPresenting)? = nil,
     ambientAudio: (any SessionAmbientAudioPlaying)? = nil,
@@ -97,6 +108,7 @@ func testVM(
         defaults: defaults,
         ble: ble,
         endNotifier: endNotifier ?? RecordingSessionEndNotifier(),
+        reminderScheduler: reminderScheduler ?? RecordingSessionReminderScheduler(),
         mindfulStore: mindfulStore ?? RecordingMindfulMinutesStore(),
         liveActivity: liveActivity ?? RecordingLiveActivity(),
         ambientAudio: ambientAudio ?? NullAmbientAudio(),

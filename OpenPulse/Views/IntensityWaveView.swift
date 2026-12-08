@@ -25,36 +25,68 @@ struct IntensityWaveView: View {
             }
         }
         .frame(height: waveHeight)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: amplitude)
-        .accessibilityLabel(
-            SessionDurationOptions.activeIntensityAccessibility(
-                effective: effectiveStrength ?? strength,
-                target: strength
+        // Soft horizontal edge fade so the wave dissolves cleanly into the background.
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .white, location: 0.14),
+                    .init(color: .white, location: 0.86),
+                    .init(color: .clear, location: 1),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
             )
         )
+        // Decorative wave — StrengthCardView owns intensity VoiceOver announcements.
+        .accessibilityHidden(true)
     }
 
     private func waveCanvas(phaseOffset: Double) -> some View {
         Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
             let midY = size.height / 2
-            let amp = amplitude * midY * 0.8
+            let amp = amplitude * midY * 0.78
 
+            // Secondary harmonic wave for calm organic depth
+            var secondary = Path()
+            for x in stride(from: 0, through: size.width, by: 2) {
+                let nx = x / size.width
+                let y = midY + amp * 0.58 * sin(nx * Double.pi * 3.0 - phaseOffset * 0.75 + 1.1)
+                if x == 0 {
+                    secondary.move(to: CGPoint(x: x, y: y))
+                } else {
+                    secondary.addLine(to: CGPoint(x: x, y: y))
+                }
+            }
+            context.stroke(secondary, with: .color(accentColor.opacity(0.24)), lineWidth: 1.25)
+
+            // Primary wave
             var path = Path()
-            path.move(to: CGPoint(x: 0, y: midY))
-
             for x in stride(from: 0, through: size.width, by: 1) {
                 let normalizedX = x / size.width
                 let angle = normalizedX * Double.pi * 4.0 + phaseOffset
                 let y = midY + amp * sin(angle)
-                path.addLine(to: CGPoint(x: x, y: y))
+                if x == 0 {
+                    path.move(to: CGPoint(x: x, y: y))
+                } else {
+                    path.addLine(to: CGPoint(x: x, y: y))
+                }
             }
 
             var fillPath = path
             fillPath.addLine(to: CGPoint(x: size.width, y: size.height))
             fillPath.addLine(to: CGPoint(x: 0, y: size.height))
             fillPath.closeSubpath()
-            context.fill(fillPath, with: .color(accentColor.opacity(0.1)))
-            context.stroke(path, with: .color(accentColor.opacity(0.6)), lineWidth: 1.5)
+            context.fill(
+                fillPath,
+                with: .linearGradient(
+                    Gradient(colors: [accentColor.opacity(0.16), .clear]),
+                    startPoint: CGPoint(x: size.width / 2, y: midY - amp),
+                    endPoint: CGPoint(x: size.width / 2, y: size.height)
+                )
+            )
+            context.stroke(path, with: .color(accentColor.opacity(0.78)), lineWidth: 1.75)
         }
     }
 }

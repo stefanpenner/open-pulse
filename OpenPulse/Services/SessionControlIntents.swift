@@ -104,8 +104,8 @@ struct StopOpenPulseSessionIntent: LiveActivityIntent {
     static let description = IntentDescription(
         "Stops the Open Pulse session and turns the device off. On-device only."
     )
-    /// Siri / Shortcuts may open app; Island uses same intent in-process via bridge.
-    static let openAppWhenRun: Bool = true
+    /// Runs silently in-process so Lock Screen / Island Stop turns the device off without unlocking.
+    static let openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {

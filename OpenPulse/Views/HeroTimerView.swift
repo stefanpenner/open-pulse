@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct HeroTimerView: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -33,27 +33,34 @@ struct HeroTimerView: View {
 
             // Progress bar — time lives on LiveTimerStepper (single clock hierarchy)
             GeometryReader { geo in
+                let trackHeight: CGFloat = isA11yType ? 8 : 6
+                let accent = vm.selectedMode.accentColor
                 Capsule()
-                    .fill(Color.white.opacity(0.1))
-                    .frame(height: isA11yType ? 6 : 4)
+                    .fill(Color.white.opacity(0.08))
+                    .frame(height: trackHeight)
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(vm.selectedMode.accentColor.opacity(0.9))
-                            .shadow(
-                                color: reduceMotion
-                                    ? .clear
-                                    : vm.selectedMode.accentColor.opacity(0.28),
-                                radius: 4
+                            .fill(
+                                LinearGradient(
+                                    colors: [accent.opacity(0.75), accent],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
                             )
-                            .frame(width: geo.size.width * vm.progress)
+                            .shadow(
+                                color: reduceMotion ? .clear : accent.opacity(0.4),
+                                radius: 6
+                            )
+                            .frame(width: max(trackHeight, geo.size.width * vm.progress))
+                            .opacity(vm.progress > 0 ? 1 : 0)
                             .animation(
                                 reduceMotion ? nil : .linear(duration: 1),
                                 value: vm.progress
                             )
                     }
             }
-            .frame(height: isA11yType ? 6 : 4)
-            .padding(.horizontal, 8)
+            .frame(height: isA11yType ? 8 : 6)
+            .padding(.horizontal, 4)
             .accessibilityElement(children: .ignore)
             // Time lives on LiveTimerStepper — progress reports percent only (no dual clock VO)
             .accessibilityLabel("Session progress")

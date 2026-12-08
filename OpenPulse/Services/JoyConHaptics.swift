@@ -21,9 +21,20 @@ final class JoyConHaptics {
     }
     var onChange: (@MainActor () -> Void)?
 
+    private final class ObserverBag: @unchecked Sendable {
+        var tokens: [NSObjectProtocol] = []
+        func clear() {
+            tokens.forEach(NotificationCenter.default.removeObserver)
+            tokens.removeAll()
+        }
+        deinit {
+            clear()
+        }
+    }
+
     private var controllers: [GCController] = []
     private var failed: Set<ObjectIdentifier> = []
-    private var observers: [NSObjectProtocol] = []
+    private let observerBag = ObserverBag()
     private var voices: [Voice] = []
     private var testTask: Task<Void, Never>?
 
@@ -34,28 +45,28 @@ final class JoyConHaptics {
     }
 
     var isTapping: Bool { !voices.isEmpty }
-    var isWatching: Bool { !observers.isEmpty }
+    var isWatching: Bool { !observerBag.tokens.isEmpty }
 
     // MARK: - Discovery
 
     func watch() {
-        guard observers.isEmpty else { return }
+        guard observerBag.tokens.isEmpty else { return }
         let center = NotificationCenter.default
         for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                // The object is the controller. On a disconnect it may still be listed.
-                let gone = name == .GCControllerDidDisconnect
-                    ? (note.object as? GCController).map(ObjectIdentifier.init) : nil
-                MainActor.assumeIsolated { self?.refresh(excluding: gone, clearFailed: true) }
+            observerBag.tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let changed = (note.object as? GCController).map(ObjectIdentifier.init)
+                let gone = name == .GCControllerDidDisconnect ? changed : nil
+                MainActor.assumeIsolated {
+                    self?.refresh(excluding: gone, clearFailedFor: changed)
+                }
             })
         }
         refresh()
     }
 
     func unwatch() {
-        guard !observers.isEmpty else { return }
-        observers.forEach(NotificationCenter.default.removeObserver)
-        observers = []
+        guard !observerBag.tokens.isEmpty else { return }
+        observerBag.clear()
         stopTaps()
         controllers = []
         failed = []
@@ -69,9 +80,9 @@ final class JoyConHaptics {
         publish(candidates: candidates)
     }
 
-    private func refresh(excluding gone: ObjectIdentifier? = nil, clearFailed: Bool = false) {
+    private func refresh(excluding gone: ObjectIdentifier? = nil, clearFailedFor changed: ObjectIdentifier? = nil) {
         controllers = GCController.controllers().filter { ObjectIdentifier($0) != gone }
-        if clearFailed { failed = [] }
+        if let changed { failed.remove(changed) }
         failed.formIntersection(controllers.map(ObjectIdentifier.init))
         let next = controllers.enumerated().compactMap { index, controller in
             JoyConTapper.classify(
@@ -110,6 +121,8 @@ final class JoyConHaptics {
     /// The failed controller leaves the plan. The caller gives its side to the phone.
     @discardableResult
     func startTaps(_ plan: JoyConTapper.Plan) -> Set<BilateralTicks.Side> {
+        // Cancel any in-flight preview test tap so a real session always takes over cleanly.
+        if testTask != nil { stopTaps() }
         guard !isTapping else { return self.plan.covered }
         let started = startVoices(plan, loop: true, watchLoss: true)
         // Tell the owner later. A call now would restart this start in the middle.
@@ -133,7 +146,9 @@ final class JoyConHaptics {
     /// One tap left, then one tap right, on the Joy-Cons that can tap. Not for use in a session.
     func playTest() {
         guard !isTapping else { return }
-        _ = startVoices(plan, loop: false, watchLoss: false)
+        let started = startVoices(plan, loop: false, watchLoss: false)
+        publish(candidates: candidates)
+        guard !started.isEmpty else { return }
         testTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(BilateralTicks.loopSeconds + 0.5))
             guard !Task.isCancelled else { return }
@@ -151,9 +166,18 @@ final class JoyConHaptics {
                 failed.insert(ObjectIdentifier(controllers[slot.controller]))
             }
         }
+        // Release any voice whose sibling handle on the same controller already failed.
+        var ready: [(BilateralTicks.Side, Voice)] = []
+        for (side, voice) in sides {
+            if failed.contains(voice.controller) {
+                release(voice)
+            } else {
+                ready.append((side, voice))
+            }
+        }
         // Start together, after every engine is up, so the sides share one beat.
         var playing: [(BilateralTicks.Side, Voice)] = []
-        for (side, voice) in sides {
+        for (side, voice) in ready {
             do {
                 try voice.player.start(atTime: CHHapticTimeImmediate)
                 playing.append((side, voice))

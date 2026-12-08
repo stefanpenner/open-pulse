@@ -53,6 +53,7 @@ enum BLEConstants {
     /// 0 means dead (below 3.4 V) and blocks Start, so a usable pack at
     /// 3.4…3.5 V floors at 1.
     static func batteryPercentage(fromVoltage voltage: Double) -> Int {
+        guard voltage.isFinite else { return 0 }
         if voltage >= batteryFullVoltage { return 100 }
         if voltage < batteryDeadVoltage { return 0 }
         let span = batteryFullVoltage - batteryEmptyVoltage

@@ -1,5 +1,6 @@
 import Foundation
 @preconcurrency import ActivityKit
+import UIKit
 
 // MARK: - Testable seam (VM lifecycle unit tests)
 
@@ -37,13 +38,14 @@ protocol SessionLiveActivityPresenting: AnyObject {
 /// Lock Screen / Dynamic Island session presence.
 @MainActor
 final class SessionLiveActivityController: SessionLiveActivityPresenting {
-    nonisolated(unsafe) private static var currentActivity: Activity<SessionActivityAttributes>?
+    private static var currentActivity: Activity<SessionActivityAttributes>?
     /// Generation token so async end() cannot kill a newer activity.
     private static var generation: UInt64 = 0
     /// Serializes ActivityKit updates so out-of-order awaits cannot clobber pause/reconnect.
     private static var updateChain: Task<Void, Never>?
     private static var endScheduleTask: Task<Void, Never>?
-    /// Completed LA still on Lock Screen awaiting off ACK honesty.
+    private static var lingerTimeoutTask: Task<Void, Never>?
+    /// Completed LA still active on Lock Screen awaiting off ACK honesty.
     private static var lingeringCompleted:
         (activity: Activity<SessionActivityAttributes>, modeName: String, gen: UInt64)?
     /// Wall-complete hook (tests inject; production defaults to SessionActionBridge).
@@ -134,10 +136,17 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
 
         Self.generation &+= 1
         let gen = Self.generation
-        // New session — do not let prior completed linger receive off-ACK re-end
+        Self.endScheduleTask?.cancel()
+        Self.endScheduleTask = nil
+        Self.lingerTimeoutTask?.cancel()
+        Self.lingerTimeoutTask = nil
+        // New session — end any prior lingering completed activity cleanly
+        let priorLinger = Self.lingeringCompleted?.activity
         Self.lingeringCompleted = nil
         let prior = Self.currentActivity
         Self.currentActivity = nil
+        let priorChain = Self.updateChain
+        Self.updateChain = nil
         // Process-dead orphans still sit in Activity.activities with live endsAt
         Self.endOrphanActivities(keeping: prior?.id)
 
@@ -157,9 +166,15 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
             now: now
         )
 
-        if let prior {
+        if prior != nil || priorLinger != nil {
             Task {
-                await prior.end(nil, dismissalPolicy: .immediate)
+                await priorChain?.value
+                if let prior {
+                    await prior.end(nil, dismissalPolicy: .immediate)
+                }
+                if let priorLinger, priorLinger.id != prior?.id {
+                    await priorLinger.end(nil, dismissalPolicy: .immediate)
+                }
             }
         }
 
@@ -220,19 +235,19 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
     /// Never end-before-confirm — that lied "Session complete" while stim could continue.
     private func scheduleEndAtSessionEnd(endsAt: Date?, gen: UInt64) {
         Self.endScheduleTask?.cancel()
+        Self.endScheduleTask = nil
         guard let endsAt else { return }
         let delay = endsAt.timeIntervalSinceNow
         guard delay > 0 else {
             if gen == Self.generation {
-                Task { @MainActor in
+                Self.endScheduleTask = Task { @MainActor in
                     await fireSessionEndAfterConfirm(gen: gen)
                 }
             }
             return
         }
         Self.endScheduleTask = Task {
-            let ns = UInt64(delay * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: ns)
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, gen == Self.generation else { return }
             await fireSessionEndAfterConfirm(gen: gen)
         }
@@ -268,18 +283,35 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
         let gen = Self.generation
         Self.endScheduleTask?.cancel()
         Self.endScheduleTask = nil
+        Self.lingerTimeoutTask?.cancel()
+        Self.lingerTimeoutTask = nil
+        let priorLinger = Self.lingeringCompleted?.activity
         Self.lingeringCompleted = nil
         let activity = Self.currentActivity
         Self.currentActivity = nil
         let prior = Self.updateChain
-        Self.updateChain = nil
-        // Caller truth only — do not sticky-OR ActivityKit state (paused off-ACK would lie)
+        // Caller truth only — do not sticky-OR ActivityKit state (paused off-ACK would lie).
+        // When backgrounded, iOS may suspend before a 30s sleep completes, leaving an `.active`
+        // Live Activity stuck for hours — end with `.after(dismissAt)` so SpringBoard guarantees dismissal.
         let offPending = pendingDeviceOff
+        let shouldLingerActive = offPending && UIApplication.shared.applicationState != .background
+        // Set lingering handle synchronously before awaiting so fast BLE off-ACKs are never dropped.
+        if reason == .completed, shouldLingerActive, let activity {
+            Self.lingeringCompleted = (activity, modeName, gen)
+        }
         // Drop any process-orphan siblings so dual Islands cannot linger
         Self.endOrphanActivities(keeping: activity?.id)
-        Task {
+        Self.updateChain = Task {
             await prior?.value
+            if let priorLinger, priorLinger.id != activity?.id {
+                await priorLinger.end(nil, dismissalPolicy: .immediate)
+            }
             guard let activity else { return }
+            // Superseded by a newer start() while waiting on prior chain: dismiss immediately.
+            guard gen == Self.generation else {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                return
+            }
             switch reason {
             case .completed:
                 let final = SessionActivityAttributes.ContentState(
@@ -298,22 +330,31 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
                 let dismissAt = now.addingTimeInterval(
                     LiveActivityPresentation.completedDismissalSeconds
                 )
-                if offPending {
-                    // Keep handle so off ACK can clear "turning device off" during linger
-                    Self.lingeringCompleted = (activity, modeName, gen)
-                }
-                await activity.end(
-                    ActivityContent(state: final, staleDate: dismissAt),
-                    dismissalPolicy: .after(dismissAt)
-                )
-                // Drop linger bookkeeping after max dismissal window
-                if offPending {
-                    try? await Task.sleep(
-                        for: .seconds(LiveActivityPresentation.completedDismissalSeconds + 0.5)
-                    )
-                    if let linger = Self.lingeringCompleted, linger.gen == gen {
+                if shouldLingerActive {
+                    // Re-check after awaiting `prior` so fast `noteHardwareOffConfirmed()` isn't overwritten.
+                    guard Self.lingeringCompleted?.gen == gen else { return }
+                    // Keep activity `.active` while awaiting hardware-off ACK so
+                    // `noteHardwareOffConfirmed()` can transition it cleanly to ended.
+                    await activity.update(ActivityContent(state: final, staleDate: dismissAt))
+                    guard Self.lingeringCompleted?.gen == gen else { return }
+                    Self.lingerTimeoutTask = Task { @MainActor in
+                        try? await Task.sleep(
+                            for: .seconds(LiveActivityPresentation.completedDismissalSeconds)
+                        )
+                        guard !Task.isCancelled,
+                              let linger = Self.lingeringCompleted,
+                              linger.gen == gen else { return }
                         Self.lingeringCompleted = nil
+                        await activity.end(
+                            ActivityContent(state: final, staleDate: Date()),
+                            dismissalPolicy: .immediate
+                        )
                     }
+                } else {
+                    await activity.end(
+                        ActivityContent(state: final, staleDate: dismissAt),
+                        dismissalPolicy: .after(dismissAt)
+                    )
                 }
             case .user:
                 await activity.end(nil, dismissalPolicy: .immediate)
@@ -321,14 +362,18 @@ final class SessionLiveActivityController: SessionLiveActivityPresenting {
         }
     }
 
-    /// After durable off ACK while completed LA lingers — re-end with honest copy (no turning off).
+    /// After durable off ACK while completed LA lingers — end with honest copy (no turning off).
     func noteHardwareOffConfirmed() {
         let now = Date()
         guard let linger = Self.lingeringCompleted else { return }
         Self.lingeringCompleted = nil
+        Self.lingerTimeoutTask?.cancel()
+        Self.lingerTimeoutTask = nil
         let modeName = linger.modeName
         let activity = linger.activity
-        Task {
+        let prior = Self.updateChain
+        Self.updateChain = Task {
+            await prior?.value
             let final = SessionActivityAttributes.ContentState(
                 remainingSeconds: 0,
                 totalSeconds: max(1, activity.content.state.totalSeconds),

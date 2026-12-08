@@ -4190,4 +4190,171 @@ struct AmbientMusicSessionTests {
         #expect(!audio.isPlaying)
         #expect(audio.stopCount >= 1)
     }
+
+    @Test("Increase timer at 60-minute ceiling does not rewind elapsed")
+    @MainActor func increaseTimerAtCeilingDoesNotRewindElapsed() {
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let (vm, mock) = makeVM()
+        vm.now = { clock }
+        mock.becomeReady()
+        vm.selectMode(.stressRelief)
+        vm.timerMinutes = BLEConstants.maxSessionMinutes
+        vm.start()
+        // Advance 5 minutes
+        clock = clock.addingTimeInterval(300)
+        vm.tick()
+        let beforeRemaining = vm.remainingSeconds
+        #expect(beforeRemaining == BLEConstants.maxSessionMinutes * 60 - 300)
+        #expect(!vm.canExtendSession)
+        vm.increaseTimer()
+        #expect(vm.remainingSeconds == beforeRemaining)
+    }
+
+    @Test("Effective info mode matches Ease Burst and Breathe Meditate")
+    @MainActor func effectiveInfoModeMatchesVariants() {
+        let (vm, _) = makeVM()
+        vm.selectMode(.painRelief)
+        vm.easePattern = .wave
+        #expect(vm.effectiveInfoMode == .painRelief)
+        vm.easePattern = .burst
+        #expect(vm.effectiveInfoMode == .headache)
+
+        vm.selectMode(.calm)
+        vm.breathePace = .calm
+        #expect(vm.effectiveInfoMode == .calm)
+        vm.breathePace = .meditate
+        #expect(vm.effectiveInfoMode == .meditation)
+    }
+
+    @Test("Denied notification auth on reminders sets notificationsDenied")
+    @MainActor func remindersDeniedSetsNotificationsDenied() {
+        let notifier = RecordingSessionEndNotifier()
+        notifier.authGranted = false
+        let (vm, _) = makeVM(endNotifier: notifier)
+        vm.setSessionRemindersEnabled(true)
+        #expect(!vm.sessionRemindersEnabled)
+        #expect(vm.notificationsDenied)
+    }
+
+    @Test("sendDebugCommand rejects invalid command and cancels custom soft-start")
+    @MainActor func sendDebugCommandValidationAndSoftCancel() {
+        let (vm, mock) = makeVM()
+        mock.becomeReady()
+        vm.selectMode(.custom)
+        vm.strength = 6
+        vm.start()
+        mock.reset()
+        vm.sendDebugCommand("X")
+        #expect(mock.commands.isEmpty)
+        vm.sendDebugCommand("A")
+        #expect(mock.commands == ["A\n", "6\n"])
+        #expect(vm.activeChannel == .left)
+        #expect(vm.modeStatus == "Custom · Manual")
+    }
+
+    @Test("Sleep anchors survive subsequent persistSession calls")
+    @MainActor func sleepAnchorsSurviveMidSessionPersist() {
+        var clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let suite = "test.sleep.anchors.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        let mock = MockDeviceTransport()
+        mock.becomeReady()
+        let vm = testVM(defaults: d, ble: mock, now: { clock })
+        vm.selectMode(.sleep)
+        vm.timerMinutes = 20
+        vm.strength = 5
+        vm.start()
+        let expectedPhaseLen = SleepEngine.phaseLength(totalDuration: 20 * 60)
+        #expect(d.integer(forKey: SessionPersistenceStore.Key.phaseLengthSeconds) == expectedPhaseLen)
+
+        // Advance past soft-start so comfort strength persists, then trigger persistSession via timer adjust
+        clock = clock.addingTimeInterval(15)
+        vm.tick()
+        vm.increaseTimer()
+        let persisted = SessionPersistenceStore.load(from: d)
+        #expect(persisted?.phaseLengthSeconds == expectedPhaseLen)
+        #expect(persisted?.lastComfortStrength == 5)
+    }
+
+    @Test("Revoked notification permission surfaces notificationsDenied when only reminders are enabled")
+    @MainActor func notificationsDeniedWhenOnlyRemindersEnabledAndRevoked() {
+        let notifier = RecordingSessionEndNotifier()
+        notifier.authGranted = true
+        notifier.canDeliver = true
+        let (vm, _) = makeVM(endNotifier: notifier)
+        vm.setSessionRemindersEnabled(true)
+        #expect(vm.sessionRemindersEnabled)
+        #expect(!vm.notificationsDenied)
+
+        notifier.canDeliver = false
+        vm.refreshSessionEndAlertAuthorization()
+        #expect(vm.notificationsDenied)
+
+        notifier.canDeliver = true
+        vm.refreshSessionEndAlertAuthorization()
+        #expect(!vm.notificationsDenied)
+    }
+
+    @Test("canTestJoyCon re-enables immediately after stop()")
+    @MainActor func canTestJoyConReenablesAfterStop() {
+        let audio = NullAmbientAudio()
+        let (vm, mock) = makeVM(ambientAudio: audio)
+        mock.becomeReady()
+        vm.setAmbientMusicEnabled(true)
+        vm.setJoyConEnabled(true)
+        audio.setPlan(JoyConTapper.plan([.init(id: 0, kind: .pair)]))
+        #expect(vm.canTestJoyCon)
+
+        vm.start()
+        #expect(vm.ambientAudioPlaying)
+        #expect(!vm.canTestJoyCon)
+
+        vm.stop()
+        #expect(!vm.ambientAudioPlaying)
+        #expect(vm.canTestJoyCon)
+    }
+
+    @Test("Battery confirmation triggers onLinkReadyForIntents when canStart flips true")
+    @MainActor func batteryConfirmationFiresOnLinkReadyForIntents() {
+        let clock = Date(timeIntervalSince1970: 1_700_000_000)
+        let (vm, mock) = makeVM()
+        vm.now = { clock }
+        mock.batteryPercentage = nil
+        mock.batterySampleConfirmed = false
+        mock.isConnected = true
+        mock.isReady = true
+        #expect(!vm.canStart)
+
+        var intentDrains = 0
+        vm.onLinkReadyForIntents = { intentDrains += 1 }
+
+        mock.batteryPercentage = 80
+        mock.batterySampleConfirmed = true
+        #expect(vm.canStart)
+        #expect(intentDrains >= 1)
+    }
+
+    @Test("Cold launch with ready link and pendingDeactivate sends exactly one deactivate command")
+    @MainActor func coldLaunchReadyWithPendingDeactivateSendsSingleOff() {
+        let suite = "test.cold.singleoff.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        AppPreferences.setPendingDeactivate(true, defaults: d)
+        let mock = MockDeviceTransport()
+        mock.isConnected = true
+        mock.isReady = true
+        let vm = testVM(defaults: d, ble: mock)
+        #expect(vm.pendingDeactivate)
+        let offCount = mock.commands.filter { $0 == BLEConstants.deactivateCommand }.count
+        #expect(offCount == 1, "Expected 1 deactivate on cold launch, got \(mock.commands)")
+    }
+
+    @Test("isBackgrounded reflects background and foreground transitions")
+    @MainActor func isBackgroundedTracksSceneTransitions() {
+        let (vm, _) = makeVM()
+        #expect(!vm.isBackgrounded)
+        vm.handleBackgroundTransition()
+        #expect(vm.isBackgrounded)
+        vm.handleForegroundTransition()
+        #expect(!vm.isBackgrounded)
+    }
 }

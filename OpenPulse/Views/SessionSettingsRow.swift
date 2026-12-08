@@ -4,8 +4,9 @@ import UIKit
 /// Privacy + notifications sheet — Mindful Minutes and session end alerts.
 /// Still idle opens this via gear; duration/intensity live on the main shell.
 struct SessionPrivacySettingsSheet: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showsResearch = false
 
     var body: some View {
         NavigationStack {
@@ -17,13 +18,14 @@ struct SessionPrivacySettingsSheet: View {
                             .font(Theme.sectionLabel)
                             .foregroundStyle(Theme.textTertiary)
                             .tracking(1.5)
+                            .accessibilityAddTraits(.isHeader)
 
                         Toggle(isOn: Binding(
                             get: { vm.ambientMusicEnabled },
                             set: { vm.setAmbientMusicEnabled($0) }
                         )) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Calming music")
+                                Text("Tick-tock sound")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Theme.textPrimary)
                                 Text("Soft left-right tick-tock during sessions, like tappers. On-device only — no streaming or accounts. Off by default.")
@@ -34,6 +36,8 @@ struct SessionPrivacySettingsSheet: View {
                         }
                         .tint(Theme.accentTeal)
                         .accessibilityHint("Optional. Plays only while a session runs in the foreground.")
+
+                        Divider().overlay(Theme.surfaceDivider)
 
                         Toggle(isOn: Binding(
                             get: { vm.hapticTicksEnabled },
@@ -52,6 +56,8 @@ struct SessionPrivacySettingsSheet: View {
                         .tint(Theme.accentTeal)
                         .accessibilityHint("Optional. Taps only while a session runs in the foreground.")
 
+                        Divider().overlay(Theme.surfaceDivider)
+
                         Toggle(isOn: Binding(
                             get: { vm.joyConEnabled },
                             set: { vm.setJoyConEnabled($0) }
@@ -60,9 +66,11 @@ struct SessionPrivacySettingsSheet: View {
                                 Text("Use Joy-Con")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Theme.textPrimary)
-                                Text(vm.joyConEnabled
-                                     ? vm.joyConStatus
-                                     : "Hold one Joy-Con in each hand. Each taps its own side. Off by default.")
+                                Text(!vm.hapticTicksEnabled
+                                     ? "Turn on Haptic taps first to use Joy-Cons."
+                                     : (vm.joyConEnabled
+                                        ? vm.joyConStatus
+                                        : "Hold one Joy-Con in each hand. Each taps its own side. Off by default."))
                                     .font(.caption2)
                                     .foregroundStyle(Theme.textTertiary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -70,9 +78,12 @@ struct SessionPrivacySettingsSheet: View {
                         }
                         .tint(Theme.accentTeal)
                         .disabled(!vm.hapticTicksEnabled)
+                        .opacity(vm.hapticTicksEnabled ? 1 : 0.5)
                         .accessibilityHint("Optional. Needs Haptic taps. Pair your Joy-Cons in Bluetooth settings first.")
 
-                        JoyConPairingCard(vm: vm)
+                        if vm.hapticTicksEnabled || vm.joyConEnabled {
+                            JoyConPairingCard(vm: vm)
+                        }
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,6 +95,7 @@ struct SessionPrivacySettingsSheet: View {
                             .font(Theme.sectionLabel)
                             .foregroundStyle(Theme.textTertiary)
                             .tracking(1.5)
+                            .accessibilityAddTraits(.isHeader)
 
                         Toggle(isOn: Binding(
                             get: { vm.mindfulMinutesEnabled },
@@ -93,7 +105,7 @@ struct SessionPrivacySettingsSheet: View {
                                 Text("Save Mindful Minutes")
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Theme.textPrimary)
-                                Text("Writes completed Breathe sessions to Health. Never reads your data.")
+                                Text("Writes Breathe sessions (1+ min) to Health. Never reads your data.")
                                     .font(.caption2)
                                     .foregroundStyle(Theme.textTertiary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -112,6 +124,7 @@ struct SessionPrivacySettingsSheet: View {
                             .font(Theme.sectionLabel)
                             .foregroundStyle(Theme.textTertiary)
                             .tracking(1.5)
+                            .accessibilityAddTraits(.isHeader)
 
                         Toggle(isOn: Binding(
                             get: { vm.sessionEndAlertsEnabled },
@@ -130,7 +143,26 @@ struct SessionPrivacySettingsSheet: View {
                         .tint(Theme.accentTeal)
                         .accessibilityHint("Optional. On-device notification only. No accounts or tracking.")
 
-                        if vm.sessionEndAlertsEnabled, vm.sessionEndAlertsDenied {
+                        Divider().overlay(Theme.surfaceDivider)
+
+                        Toggle(isOn: Binding(
+                            get: { vm.sessionRemindersEnabled },
+                            set: { vm.setSessionRemindersEnabled($0) }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Session reminders")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text("Optional morning and evening nudge. Never shames you for missing a day.")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.textTertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .tint(Theme.accentTeal)
+                        .accessibilityHint("Optional local reminders only. No accounts or tracking.")
+
+                        if vm.notificationsDenied {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(SessionEndNotifier.deniedHelpText())
                                     .font(.caption2)
@@ -148,23 +180,6 @@ struct SessionPrivacySettingsSheet: View {
                                 }
                             }
                         }
-
-                        Toggle(isOn: Binding(
-                            get: { vm.sessionRemindersEnabled },
-                            set: { vm.setSessionRemindersEnabled($0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Session reminders")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                Text("Optional morning and evening nudge. Never tracks streaks or shames you.")
-                                    .font(.caption2)
-                                    .foregroundStyle(Theme.textTertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .tint(Theme.accentTeal)
-                        .accessibilityHint("Optional local reminders only. No accounts or tracking.")
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -175,7 +190,6 @@ struct SessionPrivacySettingsSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
                         Text(PrivacyTrustCopy.privateByDesign)
                             .font(.caption2)
                             .foregroundStyle(Theme.textTertiary)
@@ -184,12 +198,34 @@ struct SessionPrivacySettingsSheet: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
 
+                    Button { showsResearch = true } label: {
+                        HStack {
+                            Image(systemName: "book.closed")
+                                .foregroundStyle(Theme.accentTeal)
+                                .accessibilityHidden(true)
+                            Text("Research and safety")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.textTertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .wellnessContentSurface(in: .rect(cornerRadius: Theme.cornerCard))
+                    .accessibilityHint("Shows the safety rules and how research and user feedback shaped the app.")
+
                     DeviceInfoFooter(ble: vm.ble)
                 }
                 .padding(16)
             }
             .background(Theme.backgroundGradient.ignoresSafeArea())
-            .navigationTitle("Privacy")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -201,6 +237,7 @@ struct SessionPrivacySettingsSheet: View {
                 vm.setJoyConPairingVisible(true)
             }
             .onDisappear { vm.setJoyConPairingVisible(false) }
+            .sheet(isPresented: $showsResearch) { ResearchSafetySheet() }
         }
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
@@ -209,7 +246,7 @@ struct SessionPrivacySettingsSheet: View {
 
 /// Calm pairing help for Joy-Cons: state per side, three steps, a test, and a link to Settings.
 private struct JoyConPairingCard: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -218,7 +255,7 @@ private struct JoyConPairingCard: View {
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
 
-            ForEach(vm.joyConPairingRows, id: \.text) { row in
+            ForEach(vm.joyConPairingRows, id: \.side) { row in
                 Label(row.text, systemImage: row.isReady ? "checkmark.circle.fill" : "circle.dashed")
                     .font(.caption)
                     .foregroundStyle(row.isReady ? Theme.accentTeal : Theme.textTertiary)
@@ -236,20 +273,12 @@ private struct JoyConPairingCard: View {
             }
             .accessibilityElement(children: .combine)
 
-            HStack(spacing: 16) {
-                Button(JoyConPairing.testButtonTitle) { vm.testJoyConTaps() }
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(vm.canTestJoyCon ? Theme.accentTeal : Theme.textTertiary)
-                    .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .disabled(!vm.canTestJoyCon)
-                    .accessibilityHint(JoyConPairing.testHint)
-
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    Link(JoyConPairing.settingsLinkTitle, destination: url)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.accentTeal)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .accessibilityHint(JoyConPairing.settingsNote)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    joyConActionButtons
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    joyConActionButtons
                 }
             }
 
@@ -260,11 +289,29 @@ private struct JoyConPairingCard: View {
         }
         .padding(.top, 4)
     }
+
+    @ViewBuilder
+    private var joyConActionButtons: some View {
+        Button(JoyConPairing.testButtonTitle) { vm.testJoyConTaps() }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(vm.canTestJoyCon ? Theme.accentTeal : Theme.textTertiary)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+            .disabled(!vm.canTestJoyCon)
+            .accessibilityHint(JoyConPairing.testHint)
+
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            Link(JoyConPairing.settingsLinkTitle, destination: url)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.accentTeal)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .accessibilityHint(JoyConPairing.settingsNote)
+        }
+    }
 }
 
 /// Quiet footer: device name and firmware, when the device has told us.
 private struct DeviceInfoFooter: View {
-    @ObservedObject var ble: DeviceState
+    var ble: DeviceState
 
     var body: some View {
         if let text = DeviceInfoParser.footer(name: ble.deviceName, firmware: ble.firmwareVersion) {

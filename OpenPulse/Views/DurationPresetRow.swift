@@ -2,9 +2,12 @@ import SwiftUI
 
 /// Mode duration chips, plus a custom wheel.
 struct DurationPresetRow: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var minChipWidth: CGFloat = 84
     @State private var showWheel = false
+    @State private var selectionToken: UInt64 = 0
 
     private var presets: [Int] {
         vm.selectedMode.durationPresets.filter { $0 <= BLEConstants.maxSessionMinutes }
@@ -17,32 +20,45 @@ struct DurationPresetRow: View {
 
     var body: some View {
         if !vm.isRunning, !vm.isPaused {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("DURATION")
-                    .font(Theme.sectionLabel)
-                    .foregroundStyle(Theme.textTertiary)
-                    .tracking(1.5)
-                    .accessibilityAddTraits(.isHeader)
-
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(presets, id: \.self) { minutes in
-                            presetChip(minutes)
+            VStack(spacing: 8) {
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 8) {
+                            ForEach(presets, id: \.self) { minutes in
+                                presetChip(minutes)
+                            }
+                            customChip
                         }
-                        customChip
-                    }
-                    VStack(spacing: 8) {
-                        ForEach(presets, id: \.self) { minutes in
-                            presetChip(minutes)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(presets, id: \.self) { minutes in
+                                    presetChip(minutes)
+                                }
+                                customChip
+                            }
+                            LazyVGrid(
+                                columns: [GridItem(.adaptive(minimum: minChipWidth), spacing: 8)],
+                                spacing: 8
+                            ) {
+                                ForEach(presets, id: \.self) { minutes in
+                                    presetChip(minutes)
+                                }
+                                customChip
+                            }
                         }
-                        customChip
                     }
                 }
+                .sensoryFeedback(
+                    reduceMotion ? .impact(weight: .light) : .selection,
+                    trigger: selectionToken
+                )
 
                 if vm.selectedMode == .sleep {
                     Text("Use before sleep — not after you’re already asleep.")
                         .font(.caption2)
                         .foregroundStyle(Theme.textTertiary)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Use before sleep, not during sleep")
                 }
@@ -59,17 +75,18 @@ struct DurationPresetRow: View {
 
     private func presetChip(_ minutes: Int) -> some View {
         chip(
-            title: "\(minutes) min",
+            title: "\(minutes)m",
             selected: vm.timerMinutes == minutes,
             accessibilityLabel: "\(minutes) minutes"
         ) {
             vm.timerMinutes = min(minutes, BLEConstants.maxSessionMinutes)
+            selectionToken &+= 1
         }
     }
 
     private var customChip: some View {
         chip(
-            title: isCustomSelected ? "\(vm.timerMinutes) min" : "Custom…",
+            title: isCustomSelected ? "\(vm.timerMinutes)m" : "Custom",
             selected: isCustomSelected,
             accessibilityLabel: isCustomSelected
                 ? "Custom duration \(vm.timerMinutes) minutes"
@@ -89,29 +106,34 @@ struct DurationPresetRow: View {
         hint: String? = nil,
         action: @escaping () -> Void
     ) -> some View {
+        let accent = vm.selectedFeeling?.accentColor ?? vm.selectedMode.accentColor
         let base = Button(action: action) {
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font(.caption.monospaced().weight(.semibold))
                 .foregroundStyle(selected ? .white : Theme.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : nil)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(minHeight: 40)
+                .contentShape(Capsule())
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
+        .buttonStyle(.plain)
         .wellnessGlass(
             selected
-                ? .regular.tint(vm.selectedMode.accentColor)
-                : .regular.tint(vm.selectedMode.accentColor.opacity(0.12)),
-            in: .capsule
+                ? .regular.tint(accent.opacity(0.32)).interactive()
+                : .regular.tint(Color.white.opacity(0.03)).interactive(),
+            in: .capsule,
+            solid: selected ? accent.opacity(0.32) : Theme.solidSurface
+        )
+        .wellnessGlassBorder(
+            in: .capsule,
+            color: selected ? accent.opacity(0.65) : Theme.surfaceBorderTop,
+            lineWidth: selected ? 1 : 0.75
         )
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .sensoryFeedback(
-            reduceMotion ? .impact(weight: .light) : .selection,
-            trigger: selected
-        )
         if let hint {
             base.accessibilityHint(hint)
         } else {
@@ -123,7 +145,7 @@ struct DurationPresetRow: View {
 // MARK: - Glass drum sheet
 
 struct DurationWheelSheet: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -195,35 +217,39 @@ struct DurationWheelSheet: View {
         let snapped = SessionDurationOptions.snap(vm.timerMinutes, for: vm.selectedMode)
         let idx = values.firstIndex(of: snapped) ?? 0
         return HStack(spacing: 20) {
+            let canDec = idx > 0
+            let canInc = idx < values.count - 1
             Button {
-                if idx > 0 { vm.timerMinutes = values[idx - 1] }
+                if canDec { vm.timerMinutes = values[idx - 1] }
             } label: {
                 Image(systemName: "minus.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(canDec ? Theme.textSecondary : Theme.textTertiary.opacity(0.35))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(idx <= 0)
+            .disabled(!canDec)
             .accessibilityLabel("Decrease duration")
 
             Text("\(snapped) min")
                 .font(.largeTitle.weight(.light).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .accessibilityLabel("\(snapped) minutes")
 
             Button {
-                if idx < values.count - 1 { vm.timerMinutes = values[idx + 1] }
+                if canInc { vm.timerMinutes = values[idx + 1] }
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.title2)
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(canInc ? Theme.textSecondary : Theme.textTertiary.opacity(0.35))
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(idx >= values.count - 1)
+            .disabled(!canInc)
             .accessibilityLabel("Increase duration")
         }
         .frame(maxWidth: .infinity)

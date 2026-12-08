@@ -13,11 +13,13 @@ private struct ConnectionChipTransition: ViewModifier {
 }
 
 struct StatusBarView: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// When true, connection empty state owns the link story — chip would double VO/copy.
     var hideConnectionChip: Bool = false
+    /// When true, renders as a compact hardware pill sized to fit beside top utility buttons.
+    var compact: Bool = false
 
     private var showsBattery: Bool { vm.ble.batteryPercentage != nil }
     private var showsConnection: Bool { !hideConnectionChip }
@@ -26,7 +28,7 @@ struct StatusBarView: View {
     var body: some View {
         Group {
             if isVisible {
-                HStack(spacing: 12) {
+                HStack(spacing: compact ? 8 : 12) {
                     if showsConnection {
                         connectionControl
                             .animation(
@@ -41,11 +43,17 @@ struct StatusBarView: View {
                                 reduceMotion ? nil : .easeInOut(duration: 0.3),
                                 value: vm.ble.isBluetoothOff
                             )
+                            .animation(
+                                reduceMotion ? nil : .easeInOut(duration: 0.3),
+                                value: vm.ble.isBluetoothUnauthorized
+                            )
                     }
 
-                    Spacer(minLength: 0)
+                    if !compact {
+                        Spacer(minLength: 0)
+                    }
 
-                    if vm.ble.isReady, let quality = vm.ble.linkQuality {
+                    if vm.ble.isReady, let quality = vm.ble.linkQuality, (!compact || quality == .weak) {
                         linkInfo(quality)
                     }
 
@@ -53,26 +61,28 @@ struct StatusBarView: View {
                         batteryInfo(pct)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.horizontal, compact ? 13 : 16)
+                .padding(.vertical, compact ? 8 : 10)
+                .frame(minHeight: compact ? 36 : nil)
                 .wellnessGlass(.regular, in: .capsule)
-                .sensoryFeedback(trigger: vm.ble.isReady) { old, new in
-                    guard !old && new else { return nil }
-                    return reduceMotion ? .impact(weight: .light) : .success
-                }
-                .sensoryFeedback(trigger: vm.ble.isConnected) { old, new in
-                    guard old && !new else { return nil }
-                    return reduceMotion ? .impact(weight: .light) : .warning
-                }
+                .wellnessGlassBorder(in: .capsule)
             }
         }
     }
 
     @ViewBuilder
     private var connectionControl: some View {
-        // Bluetooth off wins over stale Connected flags
+        // Bluetooth unauthorized / off wins over stale Connected flags
         Group {
-            if vm.ble.isBluetoothOff {
+            if vm.ble.isBluetoothUnauthorized {
+                connectionChip(
+                    icon: "lock.slash",
+                    text: "Permission needed",
+                    color: Theme.disconnectedRed,
+                    showProgress: false,
+                    showDot: false
+                )
+            } else if vm.ble.isBluetoothOff {
                 connectionChip(
                     icon: "antenna.radiowaves.left.and.right.slash",
                     text: ConnectionPresentation.chipText(
@@ -85,10 +95,10 @@ struct StatusBarView: View {
             } else if vm.ble.isConnected && vm.ble.isReady {
                 connectionChip(
                     icon: nil,
-                    text: ConnectionPresentation.chipText(
+                    text: compact ? "Pulsetto" : ConnectionPresentation.chipText(
                         isBluetoothOff: false, isConnected: true, isReady: true
                     ),
-                    color: Theme.textSecondary,
+                    color: compact ? Theme.textPrimary : Theme.textSecondary,
                     showProgress: false,
                     showDot: true
                 )
@@ -116,6 +126,7 @@ struct StatusBarView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(ConnectionPresentation.accessibilityLabel(
+            isBluetoothUnauthorized: vm.ble.isBluetoothUnauthorized,
             isBluetoothOff: vm.ble.isBluetoothOff,
             isConnected: vm.ble.isConnected,
             isReady: vm.ble.isReady
@@ -156,6 +167,8 @@ struct StatusBarView: View {
             Text(text)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .modifier(ConnectionChipTransition(reduceMotion: reduceMotion))
     }
@@ -184,7 +197,7 @@ struct StatusBarView: View {
         let charging = vm.ble.isCharging
         let confirmed = vm.ble.batterySampleConfirmed
         let low = BatteryPresentation.isLow(percent: pct, isCharging: charging)
-        let color = low ? Theme.disconnectedRed : Theme.textSecondary
+        let color = low ? Theme.disconnectedRed : (compact ? Theme.connectedGreen : Theme.textSecondary)
 
         return HStack(spacing: 4) {
             Image(systemName: BatteryPresentation.iconName(percent: pct))

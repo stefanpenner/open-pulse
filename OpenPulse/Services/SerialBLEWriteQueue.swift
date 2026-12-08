@@ -35,8 +35,12 @@ struct SerialBLEWriteQueue: Equatable, Sendable {
     mutating func enqueue(_ command: String) {
         if Self.isDeactivate(command) {
             waiting.removeAll { !Self.isDeactivate($0) }
-            if waiting.first != command {
+            if waiting.isEmpty {
                 waiting.insert(command, at: 0)
+            }
+        } else if Self.isStatusQuery(command) {
+            if !waiting.contains(command) {
+                waiting.append(command)
             }
         } else {
             waiting.append(command)

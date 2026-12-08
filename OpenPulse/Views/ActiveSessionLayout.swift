@@ -1,194 +1,154 @@
 import SwiftUI
 
 struct ActiveSessionLayout: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @State private var showingInfo = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var isA11yType: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var accentColor: Color {
+        vm.selectedFeeling?.accentColor ?? vm.selectedMode.accentColor
+    }
 
     var body: some View {
-        Group {
-            if isA11yType {
-                ScrollView {
-                    activeStack(heroHeight: nil)
-                        .padding(.bottom, 8)
-                }
-            } else {
-                GeometryReader { geo in
-                    let heroHeight = geo.size.height * 2.0 / 3.0
-                    activeStack(heroHeight: heroHeight)
-                }
+        GeometryReader { geo in
+            ScrollView {
+                activeStack(minHeight: max(0, geo.size.height - Theme.spaceS - (Theme.spaceXL + 4)))
             }
+            .contentMargins(.horizontal, Theme.spaceL, for: .scrollContent)
+            .contentMargins(.top, Theme.spaceS, for: .scrollContent)
+            .contentMargins(.bottom, Theme.spaceXL + 4, for: .scrollContent)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
         }
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.3),
             value: vm.pendingDeactivate
         )
         .sheet(isPresented: $showingInfo) {
-            ModeInfoSheet(mode: vm.selectedMode)
-                .presentationDetents([.medium])
+            ModeInfoSheet(mode: vm.effectiveInfoMode, easePattern: vm.easePattern)
+                .presentationDetents([.medium, .large])
                 .preferredColorScheme(.dark)
         }
     }
 
     @ViewBuilder
-    private func activeStack(heroHeight: CGFloat?) -> some View {
-        VStack(spacing: 0) {
-            // Top: session hero area
-            VStack(spacing: 12) {
-                StatusBarView(vm: vm)
-
-                // Incomplete stop/pause off — not mid-run reconnect (session still active)
-                if PendingOffPresentation.shouldShowBanner(
-                    isRunning: vm.isRunning,
-                    pendingDeviceOff: vm.pendingDeactivate
-                ) {
-                    PendingOffBanner(isReady: vm.ble.isReady, isPaused: vm.isPaused)
-                        .padding(.horizontal, 4)
-                        .transition(.opacity)
+    private func activeStack(minHeight: CGFloat) -> some View {
+        VStack(spacing: 12) {
+            // Top bar: compact hardware status pill + Info circle
+            HStack(spacing: 8) {
+                StatusBarView(vm: vm, compact: true)
+                Spacer(minLength: 8)
+                if vm.selectedMode != .custom {
+                    Button { showingInfo = true } label: {
+                        Image(systemName: "info.circle")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.textPrimary.opacity(0.88))
+                            .frame(width: 38, height: 38)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .wellnessGlass(.regular.interactive(), in: .circle)
+                    .wellnessGlassBorder(in: .circle)
+                    .accessibilityLabel("About \(vm.sessionTitle)")
                 }
+            }
 
-                // Still: quiet mode word — soft accent, not rainbow chrome
-                HStack(spacing: 6) {
-                    Text(vm.sessionTitle)
-                        .font(isA11yType ? .title3.weight(.medium) : .subheadline.weight(.medium))
-                        .foregroundStyle(Theme.textPrimary.opacity(0.92))
-                        .tracking(isA11yType ? 0.4 : 0.8)
-                        .minimumScaleFactor(isA11yType ? 0.85 : 0.85)
-                        .lineLimit(isA11yType ? 3 : 2)
-                        .multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityLabel("\(vm.sessionTitle) session")
+            // Incomplete stop/pause off — not mid-run reconnect (session still active)
+            if PendingOffPresentation.shouldShowBanner(
+                isRunning: vm.isRunning,
+                pendingDeviceOff: vm.pendingDeactivate
+            ) {
+                PendingOffBanner(isReady: vm.ble.isReady, isPaused: vm.isPaused)
+                    .transition(.opacity)
+            }
 
+            Spacer(minLength: 4)
+
+            // Center precision dial + −1m / Channel LEDs / +1m bar
+            VStack(spacing: 14) {
+                PrecisionDialView(vm: vm) {
                     if vm.selectedMode != .custom {
-                        Button { showingInfo = true } label: {
-                            Image(systemName: "info.circle")
-                                .font(isA11yType ? .body : .caption)
-                                .foregroundStyle(vm.selectedMode.accentColor.opacity(0.45))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("About \(vm.sessionTitle)")
+                        showingInfo = true
                     }
                 }
 
-                ChannelIndicatorView(
-                    activeChannel: vm.activeChannel,
-                    accentColor: vm.selectedMode.accentColor
-                )
+                // Time nudges flanking hardware L · R LEDs (single clock lives on the dial)
+                DialNudgeAndChannelRow(vm: vm, accentColor: accentColor)
 
-                if heroHeight != nil {
-                    Spacer(minLength: 0)
-                }
-
-                // Tide-in-Still: breath owns the field for Breathe; timer elsewhere is secondary
-                if vm.selectedMode.usesBreathingGuide {
-                    BreathingGuideView(vm: vm)
-                } else {
-                    HeroTimerView(vm: vm)
-                }
-
-                // Still motion budget: Tide owns the field for Breathe — no competing wave
+                // Calm harmonic wave for active non-Breathe modes
                 if vm.stimulationActive, !vm.selectedMode.usesBreathingGuide {
                     IntensityWaveView(
                         strength: vm.strength,
                         effectiveStrength: vm.effectiveStrength,
-                        accentColor: vm.selectedMode.accentColor
+                        accentColor: accentColor
                     )
-                    .padding(.horizontal, 20)
-                }
-
-                if heroHeight != nil {
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, 12)
                 }
             }
-            .frame(height: heroHeight)
 
-            // Bottom: controls
-            VStack(spacing: 8) {
+            Spacer(minLength: 8)
+
+            // Bottom hardware dock: 9-bar meter + Custom channels + Pause/Stop
+            VStack(spacing: 12) {
                 StrengthCardView(vm: vm, showIdleComfortHint: false)
-
-                // ±time for all modes (engine already anchors Sleep phase / fade)
-                if vm.isRunning || vm.isPaused {
-                    LiveTimerStepper(vm: vm)
-                }
 
                 if vm.selectedMode == .custom, vm.isRunning {
                     ChannelCommandPanel(vm: vm)
                 }
 
-                if heroHeight != nil {
-                    Spacer(minLength: 0)
-                }
-
                 ActionButtonView(vm: vm)
             }
         }
+        .frame(minHeight: minHeight)
     }
 }
 
-private struct LiveTimerStepper: View {
-    @ObservedObject var vm: SessionViewModel
+private struct DialNudgeAndChannelRow: View {
+    var vm: SessionViewModel
+    let accentColor: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var canDecrease: Bool { vm.remainingSeconds > 60 }
-    private var isA11yType: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var canIncrease: Bool { vm.canExtendSession }
 
     var body: some View {
-        HStack(spacing: 6) {
-            // Glass on controls only
+        HStack(spacing: 12) {
             Button { vm.decreaseTimer() } label: {
-                Image(systemName: "minus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(canDecrease ? Theme.textPrimary : Theme.textTertiary.opacity(0.35))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Circle())
+                Text("−1m")
+                    .font(.caption.monospaced().weight(.semibold))
+                    .foregroundStyle(canDecrease ? Theme.textPrimary : Theme.textTertiary.opacity(0.32))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(!canDecrease)
-            .wellnessGlass(.regular.interactive(), in: .circle)
+            .wellnessGlass(canDecrease ? .regular.interactive() : .regular, in: .capsule)
+            .wellnessGlassBorder(in: .capsule)
             .accessibilityLabel("Decrease remaining time")
             .accessibilityHint(canDecrease ? "Subtract one minute" : "Minimum one minute remaining")
 
-            // Solid hero time field (readable mid-session)
-            Text(vm.displayTime)
-                .font(isA11yType ? Theme.heroTimerA11y : .title3.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.textPrimary)
-                .minimumScaleFactor(0.75)
-                .lineLimit(1)
-                .frame(minWidth: isA11yType ? 120 : 88)
-                .padding(.vertical, isA11yType ? 10 : 6)
-                .padding(.horizontal, 12)
-                .wellnessContentSurface(
-                    in: .capsule,
-                    color: Theme.contentHeroFill
-                )
-                .contentTransition(reduceMotion ? .identity : .numericText())
-                .animation(reduceMotion ? nil : .default, value: vm.remainingSeconds)
-                .accessibilityLabel(
-                    LiveActivityPresentation.timeAccessibility(
-                        remainingSeconds: vm.remainingSeconds
-                    )
-                )
+            ChannelIndicatorView(
+                activeChannel: vm.activeChannel,
+                accentColor: accentColor
+            )
 
             Button { vm.increaseTimer() } label: {
-                Image(systemName: "plus")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Circle())
+                Text("+1m")
+                    .font(.caption.monospaced().weight(.semibold))
+                    .foregroundStyle(canIncrease ? Theme.textPrimary : Theme.textTertiary.opacity(0.32))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .wellnessGlass(.regular.interactive(), in: .circle)
+            .disabled(!canIncrease)
+            .wellnessGlass(canIncrease ? .regular.interactive() : .regular, in: .capsule)
+            .wellnessGlassBorder(in: .capsule)
             .accessibilityLabel("Increase remaining time")
-            .accessibilityHint("Add one minute")
+            .accessibilityHint(canIncrease ? "Add one minute" : "Maximum \(BLEConstants.maxSessionMinutes) minutes reached")
         }
-        .padding(.vertical, 4)
-        // User ± only — not every wall-clock second; light haptic under Reduce Motion
         .sensoryFeedback(
             reduceMotion ? .impact(weight: .light) : .selection,
             trigger: vm.userAdjustedRemainingToken
@@ -197,7 +157,7 @@ private struct LiveTimerStepper: View {
 }
 
 private struct ChannelCommandPanel: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let buttons: [(label: String, cmd: String, a11y: String)] = [
@@ -222,21 +182,36 @@ private struct ChannelCommandPanel: View {
                         vm.sendDebugCommand(btn.cmd)
                     } label: {
                         Text(btn.label)
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.monospaced().weight(.semibold))
                             .foregroundStyle(isActive ? .white : Theme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
+                            .frame(minHeight: 42)
                             .padding(.vertical, 4)
+                            .padding(.horizontal, 2)
                             .contentShape(Rectangle())
                     }
-                    .background(isActive ? Theme.accentTeal.opacity(0.3) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                    .wellnessGlass(.regular.interactive(), in: RoundedRectangle(cornerRadius: 8))
+                    .buttonStyle(.plain)
+                    .disabled(!vm.ble.isReady)
+                    .opacity(vm.ble.isReady ? 1 : 0.45)
+                    .wellnessGlass(
+                        isActive
+                            ? (vm.ble.isReady ? .regular.tint(Theme.accentTeal.opacity(0.35)).interactive() : .regular.tint(Theme.accentTeal.opacity(0.35)))
+                            : (vm.ble.isReady ? .regular.tint(Color.white.opacity(0.03)).interactive() : .regular),
+                        in: RoundedRectangle(cornerRadius: 10),
+                        solid: isActive ? Theme.accentTeal.opacity(0.35) : Theme.solidSurface
+                    )
+                    .wellnessGlassBorder(
+                        in: RoundedRectangle(cornerRadius: 10),
+                        color: isActive ? Theme.accentTeal.opacity(0.65) : Theme.surfaceBorderTop,
+                        lineWidth: isActive ? 1 : 0.75
+                    )
                     .accessibilityLabel(btn.a11y)
                     .accessibilityAddTraits(isActive ? .isSelected : [])
                 }
             }
         }
-        .padding(.horizontal, 12)
         .sensoryFeedback(
             reduceMotion ? .impact(weight: .light) : .selection,
             trigger: vm.debugActiveChannel

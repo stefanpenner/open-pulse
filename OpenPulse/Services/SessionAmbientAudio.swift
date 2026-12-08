@@ -25,6 +25,7 @@ protocol SessionAmbientAudioPlaying: AnyObject {
     /// One tap left, then one tap right. Ignored while a session plays.
     func testJoyConTaps()
     var onJoyConPlanChange: (@MainActor (JoyConTapper.Plan) -> Void)? { get set }
+    var onPlayingChange: (@MainActor () -> Void)? { get set }
 }
 
 /// The session tapper: a soft left/right tick-tock sound, haptic taps, or both, on one beat.
@@ -48,19 +49,49 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         let isInBackground: Bool
     }
 
+    private final class ObserverBag: @unchecked Sendable {
+        var tokens: [NSObjectProtocol] = []
+        func clear() {
+            tokens.forEach(NotificationCenter.default.removeObserver)
+            tokens.removeAll()
+        }
+        deinit {
+            clear()
+        }
+    }
+
     private let joyCons = JoyConHaptics()
+    private let audioObservers = ObserverBag()
+    private let sessionObservers = ObserverBag()
     private var lastRequest: Request?
+    private var inSync = false
+    private var isInterrupted = false
+    private var hapticRecoveryAttempts = 0
+    private static let maxHapticRecoveryAttempts = 3
     var onJoyConPlanChange: (@MainActor (JoyConTapper.Plan) -> Void)?
+    var onPlayingChange: (@MainActor () -> Void)?
     var joyConPlan: JoyConTapper.Plan { joyCons.plan }
     var joyConFound: JoyConTapper.Plan { joyCons.found }
     private var joyConPreview = false
 
     override init() {
         super.init()
+        observeAudioSessionInterruptions()
         joyCons.onChange = { [weak self] in
             guard let self else { return }
             self.onJoyConPlanChange?(self.joyCons.plan)
-            if self.lastRequest?.joyCon == true { self.resync() }
+            guard let req = self.lastRequest, req.joyCon, !self.inSync else { return }
+            // Only resync when playback is active or actively requested so idle `testJoyConTaps()`
+            // failures are not wiped by `retryFailed()`.
+            let wantsPlay = AmbientAudioPolicy.shouldPlay(
+                enabled: req.sound || req.haptics,
+                isRunning: req.isRunning,
+                isPaused: req.isPaused,
+                isInBackground: req.isInBackground
+            )
+            if self.isPlaying || wantsPlay {
+                self.resync()
+            }
         }
     }
 
@@ -97,7 +128,13 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
     private var fadeTask: Task<Void, Never>?
     private var outputs: Outputs?
     private var fadingOut = false
-    private(set) var isPlaying: Bool = false
+    private(set) var isPlaying: Bool = false {
+        didSet {
+            if isPlaying != oldValue {
+                onPlayingChange?()
+            }
+        }
+    }
 
     func sync(
         sound: Bool,
@@ -107,6 +144,8 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         isPaused: Bool,
         isInBackground: Bool
     ) {
+        inSync = true
+        defer { inSync = false }
         let request = Request(sound: sound, haptics: haptics, joyCon: joyCon,
                               isRunning: isRunning, isPaused: isPaused, isInBackground: isInBackground)
         lastRequest = request
@@ -118,11 +157,14 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
             isInBackground: isInBackground
         )
         guard want else {
+            isInterrupted = false
+            hapticRecoveryAttempts = 0
             if isPlaying { stop(fade: true) }
             // A new session retries a Joy-Con whose engine failed.
             joyCons.retryFailed()
             return
         }
+        guard !isInterrupted else { return }
         // Joy-Cons take the sides they cover. The phone taps only the rest.
         let routed = routing(request)
         let next = Outputs(sound: sound, phoneSides: routed.phone, joyCons: routed.plan)
@@ -132,6 +174,7 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
     }
 
     func stop(fade: Bool) {
+        if fadingOut && fade { return }
         fadeTask?.cancel()
         fadeTask = nil
         guard isPlaying else { return }
@@ -160,7 +203,9 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         }
         if next.sound {
             configureSession()
-            _ = startTicks()
+            if !startTicks() {
+                deactivateSessionIfIdle()
+            }
         }
         startHaptics(sides: final.phoneSides)
         guard tickNode != nil || hapticPlayer != nil || joyCons.isTapping else { return }
@@ -177,6 +222,7 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         fadeTask?.cancel()
         fadeTask = nil
         fadingOut = false
+        audioObservers.clear()
         stopHaptics()
         let hadSound = tickEngine != nil
         tickNode?.stop()
@@ -186,6 +232,82 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         outputs = nil
         isPlaying = false
         if hadSound { deactivateSessionIfIdle() }
+    }
+
+    private func recoverOutputs() {
+        guard isPlaying, !fadingOut else { return }
+        stopNow()
+        resync()
+    }
+
+    private func observeAudioSessionInterruptions() {
+        sessionObservers.clear()
+        sessionObservers.tokens.append(
+            NotificationCenter.default.addObserver(
+                forName: AVAudioSession.interruptionNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                let rawType = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+                let type = rawType.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    switch type {
+                    case .began:
+                        self.isInterrupted = true
+                        self.stopNow()
+                    case .ended:
+                        self.isInterrupted = false
+                        self.hapticRecoveryAttempts = 0
+                        self.resync()
+                    case nil:
+                        break
+                    @unknown default:
+                        break
+                    }
+                }
+            }
+        )
+    }
+
+    private func observeAudioLifecycle(for engine: AVAudioEngine) {
+        audioObservers.clear()
+        audioObservers.tokens.append(
+            NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange,
+                object: engine,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recoverOutputs() }
+            }
+        )
+    }
+
+    private func handleHapticEngineStopped(reason: CHHapticEngine.StoppedReason) {
+        switch reason {
+        case .audioSessionInterrupt, .applicationSuspended:
+            stopHaptics()
+            if tickNode == nil, !joyCons.isTapping {
+                outputs = nil
+                isPlaying = false
+            }
+        default:
+            recoverHapticsWithCap()
+        }
+    }
+
+    private func recoverHapticsWithCap() {
+        guard isPlaying, !fadingOut, !isInterrupted else { return }
+        guard hapticRecoveryAttempts < Self.maxHapticRecoveryAttempts else {
+            stopHaptics()
+            if tickNode == nil, !joyCons.isTapping {
+                outputs = nil
+                isPlaying = false
+            }
+            return
+        }
+        hapticRecoveryAttempts += 1
+        recoverOutputs()
     }
 
     // MARK: - Level
@@ -233,6 +355,7 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
         node.play()
         tickEngine = engine
         tickNode = node
+        observeAudioLifecycle(for: engine)
         return true
     }
 
@@ -255,10 +378,18 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
     private func startHaptics(sides: Set<BilateralTicks.Side>) {
         guard !sides.isEmpty, hapticPlayer == nil,
               CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
+        var createdEngine: CHHapticEngine?
         do {
             let engine = try CHHapticEngine()
+            createdEngine = engine
             engine.playsHapticsOnly = true
             engine.isAutoShutdownEnabled = false
+            engine.stoppedHandler = { [weak self] reason in
+                Task { @MainActor in self?.handleHapticEngineStopped(reason: reason) }
+            }
+            engine.resetHandler = { [weak self] in
+                Task { @MainActor in self?.recoverHapticsWithCap() }
+            }
             try engine.start()
             let player = try engine.makeAdvancedPlayer(with: Self.tapPattern(for: sides))
             player.loopEnabled = true
@@ -267,14 +398,19 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
             hapticEngine = engine
             hapticPlayer = player
         } catch {
-            hapticEngine?.stop()
+            createdEngine?.stoppedHandler = { _ in }
+            createdEngine?.resetHandler = {}
+            createdEngine?.stop()
             hapticEngine = nil
+            hapticPlayer = nil
         }
     }
 
     private func stopHaptics() {
         joyCons.stopTaps()
         try? hapticPlayer?.stop(atTime: CHHapticTimeImmediate)
+        hapticEngine?.stoppedHandler = { _ in }
+        hapticEngine?.resetHandler = {}
         hapticEngine?.stop()
         hapticPlayer = nil
         hapticEngine = nil
@@ -311,7 +447,13 @@ final class SessionAmbientAudio: NSObject, SessionAmbientAudioPlaying {
 /// No-op double for unit tests (no AVAudio or haptic hardware).
 @MainActor
 final class NullAmbientAudio: SessionAmbientAudioPlaying {
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false {
+        didSet {
+            if isPlaying != oldValue {
+                onPlayingChange?()
+            }
+        }
+    }
     private(set) var lastSyncSound: Bool?
     private(set) var lastSyncHaptics: Bool?
     private(set) var lastSyncJoyCon: Bool?
@@ -320,6 +462,7 @@ final class NullAmbientAudio: SessionAmbientAudioPlaying {
     private(set) var joyConPreview = false
     private(set) var joyConTestCount = 0
     var onJoyConPlanChange: (@MainActor (JoyConTapper.Plan) -> Void)?
+    var onPlayingChange: (@MainActor () -> Void)?
     private(set) var syncCount = 0
     private(set) var stopCount = 0
 

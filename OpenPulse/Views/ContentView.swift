@@ -1,12 +1,15 @@
 import SwiftUI
 
 struct ContentView: View {
-    @StateObject private var vm = SessionViewModel()
+    var vm: SessionViewModel
     @State private var showOnboarding: Bool
+    @State private var wasInBackground = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.scenePhase) private var scenePhase
 
-    init() {
+    init(vm: SessionViewModel) {
+        self.vm = vm
         _showOnboarding = State(initialValue: !AppPreferences.hasCompletedOnboarding())
     }
 
@@ -43,9 +46,6 @@ struct ContentView: View {
                         sessionTransition(IdleSessionLayout(vm: vm))
                     }
                 }
-                .padding(.horizontal, Theme.spaceL)
-                .padding(.top, Theme.spaceS)
-                .padding(.bottom, Theme.spaceXL + 4)
                 .animation(
                     reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.15),
                     value: isActive
@@ -55,35 +55,36 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .overlay(alignment: .top) {
             if let banner = vm.completionBanner {
-                Text(banner)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    // Status toast (content), not interactive control glass
-                    .wellnessContentSurface(
-                        in: .capsule,
-                        color: Theme.accentTeal.opacity(0.85)
-                    )
-                    .padding(.top, 56)
-                    .transition(
-                        reduceMotion
-                            ? AnyTransition.opacity
-                            : .move(edge: .top).combined(with: .opacity)
-                    )
-                    .accessibilityLabel(banner)
-                    .onAppear {
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(2.5))
-                            if reduceMotion {
-                                vm.clearCompletionBanner()
-                            } else {
-                                withAnimation(.easeOut(duration: 0.35)) {
-                                    vm.clearCompletionBanner()
-                                }
-                            }
-                        }
-                    }
+                Button {
+                    dismissCompletionBanner()
+                } label: {
+                    Text(banner)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        // Status toast (content), not interactive control glass
+                        .wellnessContentSurface(
+                            in: .capsule,
+                            color: Theme.accentTeal.opacity(0.85)
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 56)
+                .transition(
+                    reduceMotion
+                        ? AnyTransition.opacity
+                        : .move(edge: .top).combined(with: .opacity)
+                )
+                .accessibilityLabel(banner)
+                .accessibilityHint("Double tap to dismiss")
+                .task(id: banner) {
+                    AccessibilityNotification.Announcement(banner).post()
+                    let delay: Duration = voiceOverEnabled ? .seconds(5.0) : .seconds(2.5)
+                    try? await Task.sleep(for: delay)
+                    guard !Task.isCancelled else { return }
+                    dismissCompletionBanner()
+                }
             }
         }
         .animation(
@@ -99,19 +100,37 @@ struct ContentView: View {
             guard new > old else { return nil }
             return reduceMotion ? .impact(weight: .light) : .success
         }
+        // Mounted on root ContentView so haptics fire even while StatusBarView is hidden.
+        .sensoryFeedback(trigger: vm.ble.isReady) { old, new in
+            guard !old && new else { return nil }
+            return reduceMotion ? .impact(weight: .light) : .success
+        }
+        .sensoryFeedback(trigger: vm.ble.isConnected) { old, new in
+            guard old && !new else { return nil }
+            return reduceMotion ? .impact(weight: .light) : .warning
+        }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 AppPreferences.markOnboardingCompleted()
                 showOnboarding = false
+                SessionActionBridge.shared.bind(vm)
             }
             .interactiveDismissDisabled()
         }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             handleScenePhaseChange(from: oldPhase, to: newPhase)
         }
-        // Live Activity intents + wall complete use SessionActionBridge only
+        // Live Activity intents + wall complete use SessionActionBridge only;
+        // defer binding until onboarding is done so Start cannot fire behind the cover.
         .onAppear {
-            SessionActionBridge.shared.bind(vm)
+            if !showOnboarding {
+                SessionActionBridge.shared.bind(vm)
+            }
+            if scenePhase == .active, vm.isBackgrounded {
+                wasInBackground = false
+                vm.handleForegroundTransition()
+                vm.refreshSessionEndAlertAuthorization()
+            }
         }
         .onChange(of: vm.ble.isReady) { _, ready in
             if ready { SessionActionBridge.shared.drainPending() }
@@ -131,10 +150,22 @@ struct ContentView: View {
         }
     }
 
+    private func dismissCompletionBanner() {
+        if reduceMotion {
+            vm.clearCompletionBanner()
+        } else {
+            withAnimation(.easeOut(duration: 0.35)) {
+                vm.clearCompletionBanner()
+            }
+        }
+    }
+
     private func handleScenePhaseChange(from oldPhase: ScenePhase, to newPhase: ScenePhase) {
         if newPhase == .background {
+            wasInBackground = true
             vm.handleBackgroundTransition()
-        } else if oldPhase == .background {
+        } else if newPhase == .active, (wasInBackground || oldPhase == .background || vm.isBackgrounded) {
+            wasInBackground = false
             vm.handleForegroundTransition()
             // User may have flipped system notification permission while away
             vm.refreshSessionEndAlertAuthorization()
@@ -143,5 +174,5 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
+    ContentView(vm: SessionViewModel(ble: DeviceState()))
 }

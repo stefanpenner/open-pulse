@@ -2,6 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
@@ -10,10 +19,8 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Open Pulse needs Bluetooth to connect to your Pulsetto for short wellness sessions.</string>
-	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Open Pulse needs Bluetooth to connect to your Pulsetto for short wellness sessions.</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Open Pulse does not read your health data.</string>
+	<string>Open Pulse only saves completed breathing sessions as Mindful Minutes and does not read your Apple Health data.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>When enabled, Open Pulse can save completed breathing sessions as Mindful Minutes in Apple Health. This stays on your device.</string>
 </dict>

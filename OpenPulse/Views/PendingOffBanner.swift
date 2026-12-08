@@ -19,11 +19,13 @@ struct PendingOffBanner: View {
                 Text(isPaused ? "Paused · stopping device" : "Turning device off")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(isReady
                      ? "Sending stop to hardware…"
                      : "Will stop as soon as the device reconnects.")
                     .font(.caption2)
                     .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }

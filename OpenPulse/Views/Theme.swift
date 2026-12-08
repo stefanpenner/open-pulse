@@ -1,9 +1,17 @@
 import SwiftUI
 
 enum Theme {
-    // Background gradient — deep, calm wellness palette
-    static let backgroundTop = Color(hex: 0x0A0E1A)
-    static let backgroundBottom = Color(hex: 0x141B2D)
+    // Background gradient — OLED-true obsidian for dark-room / Sleep comfort
+    static let backgroundTop = Color(hex: 0x000000)
+    static let backgroundBottom = Color(hex: 0x05070C)
+
+    // Ink for bright luminous accent CTA pills (WCAG AAA contrast on accentTeal/Cyan/Mint/Amber)
+    static let onAccentInk = Color(hex: 0x051319)
+
+    // Hairline borders for Precision Dial surfaces
+    static let surfaceBorderTop = Color.white.opacity(0.12)
+    static let surfaceBorderBottom = Color.white.opacity(0.03)
+    static let surfaceDivider = Color.white.opacity(0.07)
 
     // Accent colors
     static let accentTeal = Color(hex: 0x00E5CC)
@@ -17,10 +25,10 @@ enum Theme {
     static let accentMint = Color(hex: 0x34D399)
     static let accentIndigo = Color(hex: 0x818CF8)
 
-    // Text
+    // Text (WCAG AA ≥ 4.5:1 against solidSurfaceElevated #222C42 and backgroundBottom #141B2D)
     static let textPrimary = Color.white
-    static let textSecondary = Color(hex: 0x9CA3AF)
-    static let textTertiary = Color(hex: 0x6B7280)
+    static let textSecondary = Color(hex: 0xB0B8C5)
+    static let textTertiary = Color(hex: 0x94A3B8)
 
     // Status
     static let connectedGreen = Color(hex: 0x10B981)
@@ -70,14 +78,14 @@ enum Theme {
     /// Active remaining time at accessibility sizes (glasses-off / stim-on).
     static let heroTimerA11y = Font.system(.title, design: .monospaced).weight(.semibold)
 
-    /// Soft mode bloom opacity — restrained (not rainbow sugar-high).
-    static let modeBloomOpacity: Double = 0.10
-    /// Idle hero / timer content field (solid — glass reserved for controls).
-    static let contentHeroFill = Color(hex: 0x151C2C)
+    /// Subtle mode glow behind the precision dial.
+    static let modeBloomOpacity: Double = 0.13
+    /// Precision dial / instrument inner fill.
+    static let contentHeroFill = Color(hex: 0x0B0F17)
 
-    /// Solid surface when Reduce Transparency is on (wellness chrome still readable).
-    static let solidSurface = Color(hex: 0x1A2336)
-    static let solidSurfaceElevated = Color(hex: 0x222C42)
+    /// Solid surfaces for hardware cards & Reduce Transparency fallback.
+    static let solidSurface = Color(hex: 0x0E121B)
+    static let solidSurfaceElevated = Color(hex: 0x141926)
 }
 
 // MARK: - Reduce Transparency glass fallback
@@ -106,9 +114,31 @@ extension View {
         modifier(WellnessGlassModifier(glass: glass, shape: AnyShape(shape), solid: solid))
     }
 
-    /// Content-layer surface (solid elevated fill) — keeps glass for controls only.
-    func wellnessContentSurface(in shape: some Shape, color: Color = Theme.solidSurfaceElevated) -> some View {
+    /// Content-layer surface (solid elevated fill with subtle top-lit hairline) — keeps glass for controls only.
+    func wellnessContentSurface(
+        in shape: some InsettableShape,
+        color: Color = Theme.solidSurfaceElevated
+    ) -> some View {
         background(color, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Theme.surfaceBorderTop, Theme.surfaceBorderBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
+            )
+    }
+
+    /// Subtle hairline border for interactive glass chips/controls.
+    func wellnessGlassBorder(
+        in shape: some InsettableShape,
+        color: Color = Theme.surfaceBorderTop,
+        lineWidth: CGFloat = 0.75
+    ) -> some View {
+        overlay(shape.strokeBorder(color, lineWidth: lineWidth))
     }
 }
 

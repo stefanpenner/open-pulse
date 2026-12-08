@@ -7,6 +7,7 @@ struct SessionHistorySheet: View {
     var onCleared: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var confirmClear = false
+    @ScaledMetric(relativeTo: .body) private var rowIconWidth: CGFloat = 28
 
     private var totalCompleted: Int {
         sessions.filter(\.completed).count
@@ -40,25 +41,34 @@ struct SessionHistorySheet: View {
                 } else {
                     List {
                         Section {
-                            HStack {
-                                stat(title: "Sessions", value: "\(sessions.count)")
-                                Spacer()
-                                stat(title: "Completed", value: "\(totalCompleted)")
-                                Spacer()
-                                stat(title: "Minutes", value: "\(totalMinutes)")
-                            }
-                            .listRowBackground(Color.clear)
+                            let streakSpoken = streak == 1 ? "1 day" : "\(streak) days"
+                            VStack(spacing: 14) {
+                                HStack {
+                                    stat(title: "Sessions", value: "\(sessions.count)")
+                                    Spacer()
+                                    stat(title: "Completed", value: "\(totalCompleted)")
+                                    Spacer()
+                                    stat(title: "Minutes", value: "\(totalMinutes)")
+                                }
 
-                            HStack {
-                                stat(title: "This week", value: "\(weekCompleted)")
-                                Spacer()
-                                stat(title: "Week min", value: "\(weekMinutes)")
-                                Spacer()
-                                stat(title: "Streak", value: streak > 0 ? "\(streak)d" : "—")
+                                Divider().overlay(Theme.surfaceDivider)
+
+                                HStack {
+                                    stat(title: "This week", value: "\(weekCompleted)")
+                                    Spacer()
+                                    stat(title: "Week min", value: "\(weekMinutes)")
+                                    Spacer()
+                                    stat(title: "Streak", value: streak > 0 ? "\(streak)d" : "—")
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("This week \(weekCompleted) completed, \(weekMinutes) minutes, streak \(streakSpoken)")
                             }
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 16)
+                            .wellnessContentSurface(in: RoundedRectangle(cornerRadius: Theme.cornerCard))
+                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                             .listRowBackground(Color.clear)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("This week \(weekCompleted) completed, \(weekMinutes) minutes, streak \(streak) days")
+                            .listRowSeparator(.hidden)
                         }
 
                         Section("History") {
@@ -121,16 +131,32 @@ struct SessionHistorySheet: View {
         let mins = max(0, record.durationSeconds / 60)
         let secs = max(0, record.durationSeconds % 60)
         let timeText = mins > 0 ? "\(mins)m \(secs)s" : "\(secs)s"
+        let spokenDuration: String = {
+            if mins > 0 && secs > 0 {
+                return "\(mins) \(mins == 1 ? "minute" : "minutes") \(secs) \(secs == 1 ? "second" : "seconds")"
+            } else if mins > 0 {
+                return "\(mins) \(mins == 1 ? "minute" : "minutes")"
+            } else {
+                return "\(secs) \(secs == 1 ? "second" : "seconds")"
+            }
+        }()
+        let dateText = record.endedAt.formatted(date: .abbreviated, time: .shortened)
+        let statusText = record.completed ? "Done" : "Stopped"
+        let mode = StimulationMode(rawValue: record.modeRaw)
+        let modeAccent = mode?.accentColor ?? Theme.textSecondary
         return HStack(spacing: 12) {
-            Image(systemName: StimulationMode(rawValue: record.modeRaw)?.icon ?? "circle")
-                .foregroundStyle(StimulationMode(rawValue: record.modeRaw)?.accentColor ?? Theme.textSecondary)
-                .frame(width: 28)
+            Image(systemName: mode?.icon ?? "circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(modeAccent)
+                .frame(width: rowIconWidth + 6, height: rowIconWidth + 6)
+                .background(modeAccent.opacity(0.15), in: .circle)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.modeName)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
-                Text(record.endedAt.formatted(date: .abbreviated, time: .shortened))
+                Text(dateText)
                     .font(.caption2)
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -141,12 +167,13 @@ struct SessionHistorySheet: View {
                 Text(timeText)
                     .font(.caption.monospacedDigit().weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
-                Text(record.completed ? "Done" : "Stopped")
+                Text(statusText)
                     .font(.caption2)
                     .foregroundStyle(record.completed ? Theme.connectedGreen : Theme.textTertiary)
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(record.modeName), \(dateText), \(spokenDuration), \(statusText)")
         .listRowBackground(Color.white.opacity(0.04))
     }
 }

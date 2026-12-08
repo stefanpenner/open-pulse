@@ -5,8 +5,6 @@ import WidgetKit
 struct OpenPulseWidgetBundle: WidgetBundle {
     var body: some Widget {
         SessionLiveActivityWidget()
-        if #available(iOS 18.0, *) {
-            StartSessionControlWidget()
-        }
+        StartSessionControlWidget()
     }
 }

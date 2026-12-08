@@ -1,14 +1,11 @@
 import SwiftUI
 
-/// Still shell — one screen, one primary action.
-/// Mode is a large tappable title; grid picker retired for cognitive calm.
+/// Precision Dial idle screen — hardware-native OLED layout with 60-tick radial dial,
+/// compact top utility bar, duration presets, tactile 9-bar intensity meter, and Start CTA.
 struct IdleSessionLayout: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @State private var showModeSheet = false
     @State private var showHistory = false
-    /// Expand intensity until the user has stored a level.
-    @State private var showStrength = false
-    @State private var didSeedStrengthDisclosure = false
     @State private var showPrivacySettings = false
     @State private var infoMode: StimulationMode? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,36 +18,102 @@ struct IdleSessionLayout: View {
         return vm.selectedMode.accentColor
     }
 
-    /// Quiet logbook line — always present for VoiceOver / hierarchy (never blank strip).
-    private var logbookWhisperText: String {
+    /// Quiet bottom caption combining today's habit & wellness framing.
+    private var footerWhisperText: String {
         if vm.minutesToday > 0 {
-            return "\(vm.minutesToday) min today"
-        }
-        if vm.ble.isReady && vm.recentSessions.isEmpty {
-            return "Ready for a short session"
+            return "\(vm.minutesToday) min today · Wellness device control"
         }
         if !vm.recentSessions.isEmpty {
-            let week = SessionHistory.minutesThisWeek(defaults: vm.defaults)
-            return "\(week) min this week"
+            let week = SessionHistory.minutesThisWeek(from: vm.recentSessions)
+            return "\(week) min this week · Wellness device control"
         }
-        if vm.ble.isBluetoothOff {
-            return "Turn on Bluetooth to begin"
-        }
-        if !vm.ble.isConnected {
-            return "Looking for your Pulsetto"
-        }
-        return "Connecting…"
+        return "Wellness device control — not a medical treatment."
     }
 
     var body: some View {
-        VStack(spacing: Theme.spaceM) {
-            connection
-            modeHero
-            durationChoices
-            startControl
-            strengthDisclosure
-            logbook
-            wellnessLine
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: Theme.spaceM) {
+                    topBar
+
+                    if !vm.ble.isReady {
+                        if reduceMotion {
+                            ConnectionEmptyState(vm: vm)
+                                .transition(.opacity)
+                        } else {
+                            ConnectionEmptyState(vm: vm)
+                                .transition(.blurReplace)
+                        }
+                    }
+
+                    if vm.pendingDeactivate {
+                        PendingOffBanner(isReady: vm.ble.isReady)
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .move(edge: .top).combined(with: .opacity)
+                            )
+                    }
+
+                    Spacer(minLength: 4)
+
+                    // Center hardware dial + duration presets + optional Pace/Pattern toggle
+                    VStack(spacing: 14) {
+                        PrecisionDialView(vm: vm) {
+                            showModeSheet = true
+                        }
+
+                        DurationPresetRow(vm: vm)
+                            .animation(
+                                reduceMotion ? nil : .easeInOut(duration: 0.25),
+                                value: vm.selectedMode
+                            )
+
+                        if vm.selectedMode.usesBreathingGuide {
+                            advancedSegmented(
+                                title: "Pace",
+                                selection: Binding(
+                                    get: { vm.breathePace },
+                                    set: { vm.breathePace = $0 }
+                                ),
+                                options: BreathePace.allCases,
+                                label: { $0.label }
+                            )
+                        } else if vm.selectedMode == .painRelief {
+                            advancedSegmented(
+                                title: "Pattern",
+                                selection: Binding(
+                                    get: { vm.easePattern },
+                                    set: { vm.easePattern = $0 }
+                                ),
+                                options: EasePattern.allCases,
+                                label: { $0.label }
+                            )
+                        }
+                    }
+
+                    Spacer(minLength: 8)
+
+                    // Bottom hardware dock: tactile 9-bar meter + Start CTA
+                    VStack(spacing: 12) {
+                        StrengthCardView(vm: vm, showIdleComfortHint: false)
+
+                        ActionButtonView(vm: vm)
+
+                        Text(footerWhisperText)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 2)
+                    }
+                }
+                .frame(minHeight: max(0, geo.size.height - Theme.spaceS - (Theme.spaceXL + 4)))
+            }
+            .contentMargins(.horizontal, Theme.spaceL, for: .scrollContent)
+            .contentMargins(.top, Theme.spaceS, for: .scrollContent)
+            .contentMargins(.bottom, Theme.spaceXL + 4, for: .scrollContent)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
         }
         .animation(
             reduceMotion ? nil : .easeInOut(duration: 0.35),
@@ -66,7 +129,7 @@ struct IdleSessionLayout: View {
                 .preferredColorScheme(.dark)
         }
         .sheet(item: $infoMode) { mode in
-            ModeInfoSheet(mode: mode)
+            ModeInfoSheet(mode: mode, easePattern: vm.easePattern)
                 .presentationDetents([.medium, .large])
                 .preferredColorScheme(.dark)
         }
@@ -79,222 +142,62 @@ struct IdleSessionLayout: View {
         .sheet(isPresented: $showPrivacySettings) {
             SessionPrivacySettingsSheet(vm: vm)
         }
-        .onAppear(perform: seedStrengthDisclosure)
     }
 
-    private var connection: some View {
-        VStack(spacing: Theme.spaceM) {
-            StatusBarView(vm: vm, hideConnectionChip: !vm.ble.isReady)
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            StatusBarView(vm: vm, compact: true)
 
-            if !vm.ble.isReady {
-                if reduceMotion {
-                    ConnectionEmptyState(vm: vm)
-                        .transition(.opacity)
-                } else {
-                    ConnectionEmptyState(vm: vm)
-                        .transition(.blurReplace)
-                }
-            }
+            Spacer(minLength: 8)
 
-            if vm.pendingDeactivate {
-                if reduceMotion {
-                    PendingOffBanner(isReady: vm.ble.isReady)
-                        .transition(.opacity)
-                } else {
-                    PendingOffBanner(isReady: vm.ble.isReady)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-
-            Spacer(minLength: Theme.spaceS)
-        }
-    }
-
-    private var modeHero: some View {
-        Button {
-            showModeSheet = true
-        } label: {
-            VStack(spacing: 6) {
-                Text(vm.sessionTitle.uppercased())
-                    .font(Theme.heroMode)
-                    .foregroundStyle(Theme.textPrimary)
-                    .tracking(dynamicTypeSize.isAccessibilitySize ? 0.5 : 2)
-                    .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 0.85 : 0.7)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Text("\(vm.timerMinutes) min")
-                    .font(.title3.weight(.light).monospacedDigit())
-                    .foregroundStyle(modeAccent.opacity(0.9))
-                    .contentTransition(reduceMotion ? .identity : .numericText())
-                    .minimumScaleFactor(0.85)
-                    .lineLimit(1)
-
-                Text("Tap to change")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Theme.spaceL)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(vm.sessionTitle), \(vm.timerMinutes) minutes")
-        .accessibilityHint("Opens mode list")
-        .disabled(vm.isRunning || vm.isPaused)
-    }
-
-    private var durationChoices: some View {
-        VStack(spacing: Theme.spaceM) {
-            DurationPresetRow(vm: vm)
-                .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.25),
-                    value: vm.selectedMode
-                )
-
-            if vm.selectedMode.usesBreathingGuide {
-                advancedSegmented(
-                    title: "Pace",
-                    selection: Binding(
-                        get: { vm.breathePace },
-                        set: { vm.breathePace = $0 }
-                    ),
-                    options: BreathePace.allCases,
-                    label: { $0.label }
-                )
-            } else if vm.selectedMode == .painRelief {
-                advancedSegmented(
-                    title: "Pattern",
-                    selection: Binding(
-                        get: { vm.easePattern },
-                        set: { vm.easePattern = $0 }
-                    ),
-                    options: EasePattern.allCases,
-                    label: { $0.label }
-                )
-            }
-
-            Spacer(minLength: Theme.spaceS)
-        }
-    }
-
-    private var startControl: some View {
-        VStack(spacing: Theme.spaceM) {
-            ActionButtonView(vm: vm)
-
-            Text(SessionDurationOptions.softStartComfortHint)
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .accessibilityLabel(SessionDurationOptions.softStartComfortHint)
-        }
-    }
-
-    private var strengthDisclosure: some View {
-        VStack(spacing: Theme.spaceM) {
-            Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
-                    showStrength.toggle()
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text("Intensity")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.textTertiary)
-                    Text("\(vm.strength)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Theme.textSecondary)
-                    Image(systemName: showStrength ? "chevron.up" : "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Intensity \(vm.strength)")
-            .accessibilityHint(showStrength ? "Collapse intensity control" : "Expand intensity control")
-
-            if showStrength {
-                StrengthCardView(vm: vm, showIdleComfortHint: false)
-                    .transition(.opacity)
-            }
-        }
-    }
-
-    private var logbook: some View {
-        HStack(spacing: 12) {
-            Text(logbookWhisperText)
-                .font(.caption)
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .accessibilityLabel(logbookWhisperText)
-
-            Spacer(minLength: 0)
-
-            Button {
-                showHistory = true
-            } label: {
-                Text("History")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.accentTeal.opacity(0.9))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Session history")
-            .accessibilityHint(
-                vm.recentSessions.isEmpty
+            topCircleButton(
+                systemImage: "clock.arrow.circlepath",
+                label: "Session history",
+                hint: vm.recentSessions.isEmpty
                     ? "No sessions yet. Stored only on this device."
                     : "Opens your private session log"
-            )
+            ) {
+                showHistory = true
+            }
 
-            Button {
+            if vm.selectedMode != .custom {
+                topCircleButton(
+                    systemImage: "info.circle",
+                    label: "About \(vm.sessionTitle)",
+                    hint: "Shows pattern details and research"
+                ) {
+                    infoMode = vm.effectiveInfoMode
+                }
+            }
+
+            topCircleButton(
+                systemImage: "gearshape",
+                label: "Settings",
+                hint: "Tapper, Apple Health, notifications, and research. On-device only."
+            ) {
                 showPrivacySettings = true
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Privacy settings")
-            .accessibilityHint("Mindful Minutes and session end alerts. On-device only.")
-
-            Button {
-                infoMode = vm.selectedMode == .custom
-                    ? .custom
-                    : (vm.selectedFeeling?.primaryMode ?? vm.selectedMode)
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textTertiary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("About \(vm.sessionTitle)")
         }
-        .padding(.horizontal, 4)
     }
 
-    private var wellnessLine: some View {
-        Text("Wellness device control — not a medical treatment.")
-            .font(.caption2)
-            .foregroundStyle(Theme.textTertiary)
-            .multilineTextAlignment(.center)
-            .padding(.top, Theme.spaceXS)
-    }
-
-    private func seedStrengthDisclosure() {
-        guard !didSeedStrengthDisclosure else { return }
-        didSeedStrengthDisclosure = true
-        let hasStored = AppPreferences.lastStrength(defaults: vm.defaults) != nil
-        showStrength = IntensityIdlePolicy.expandByDefault(hasStoredStrength: hasStored)
+    private func topCircleButton(
+        systemImage: String,
+        label: String,
+        hint: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.textPrimary.opacity(0.88))
+                .frame(width: 38, height: 38)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .wellnessGlass(.regular.interactive(), in: .circle)
+        .wellnessGlassBorder(in: .circle)
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
     }
 
     @ViewBuilder
@@ -304,37 +207,35 @@ struct IdleSessionLayout: View {
         options: [T],
         label: @escaping (T) -> String
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(Theme.sectionLabel)
-                .foregroundStyle(Theme.textTertiary)
-                .tracking(1.5)
-                .accessibilityAddTraits(.isHeader)
-
-            HStack(spacing: 8) {
-                ForEach(options) { option in
-                    let selected = selection.wrappedValue.id == option.id
-                    Button {
-                        selection.wrappedValue = option
-                    } label: {
-                        Text(label(option))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(selected ? .white : Theme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .wellnessGlass(
-                        selected
-                            ? .regular.tint(modeAccent)
-                            : .regular.tint(modeAccent.opacity(0.12)),
-                        in: RoundedRectangle(cornerRadius: 10)
-                    )
-                    .accessibilityLabel(label(option))
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+        HStack(spacing: 6) {
+            ForEach(options) { option in
+                let selected = selection.wrappedValue.id == option.id
+                Button {
+                    selection.wrappedValue = option
+                } label: {
+                    Text(label(option))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(selected ? .white : Theme.textSecondary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 36)
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .wellnessGlass(
+                    selected
+                        ? .regular.tint(modeAccent.opacity(0.32)).interactive()
+                        : .regular.tint(Color.white.opacity(0.03)).interactive(),
+                    in: .capsule,
+                    solid: selected ? modeAccent.opacity(0.32) : Theme.solidSurface
+                )
+                .wellnessGlassBorder(
+                    in: .capsule,
+                    color: selected ? modeAccent.opacity(0.65) : Theme.surfaceBorderTop,
+                    lineWidth: selected ? 1 : 0.75
+                )
+                .accessibilityLabel("\(title): \(label(option))")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .sensoryFeedback(
@@ -347,7 +248,7 @@ struct IdleSessionLayout: View {
 // MARK: - Mode select sheet (Still)
 
 struct ModeSelectSheet: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -414,9 +315,10 @@ struct ModeSelectSheet: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.title3)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(accent)
-                    .frame(width: 28)
+                    .frame(width: 36, height: 36)
+                    .background(accent.opacity(0.15), in: .circle)
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -452,6 +354,7 @@ struct ModeSelectSheet: View {
 
 struct ModeInfoSheet: View {
     let mode: StimulationMode
+    var easePattern: EasePattern = .wave
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -480,6 +383,10 @@ struct ModeInfoSheet: View {
                     Text(mode.summary)
                         .font(.body)
                         .foregroundStyle(Theme.textSecondary)
+
+                    if let research = mode.research(easePattern: easePattern) {
+                        ModeResearchCard(research: research)
+                    }
 
                     Text("For general wellness only. Not intended to diagnose, treat, cure, or prevent any disease. Consult a clinician if you have questions.")
                         .font(.caption)

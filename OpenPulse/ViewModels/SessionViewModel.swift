@@ -1,75 +1,99 @@
 import Foundation
+import Observation
 import UIKit
-import Combine
 import os
 
+@Observable
 @MainActor
-final class SessionViewModel: ObservableObject {
-    @Published var timerMinutes = StimulationMode.stressRelief.defaultDurationMinutes
-    @Published var strength = StimulationMode.stressRelief.defaultStrength
-    @Published var isRunning = false
-    @Published var isPaused = false
-    @Published var remainingSeconds = 0
+final class SessionViewModel {
+    var timerMinutes = StimulationMode.stressRelief.defaultDurationMinutes
+    var strength = StimulationMode.stressRelief.defaultStrength
+    var isRunning = false
+    var isPaused = false
+    var remainingSeconds = 0
 
     // Mode support — Still shell defaults to Stress (not Custom)
-    @Published var selectedMode: StimulationMode = .stressRelief
-    @Published var selectedFeeling: AutonomicState? = .stressed
+    var selectedMode: StimulationMode = .stressRelief
+    var selectedFeeling: AutonomicState? = .stressed
     /// Breathe pace (Calm vs Meditate cycle). Surface only for Breathe mode.
-    @Published var breathePace: BreathePace = .calm
+    var breathePace: BreathePace = .calm
     /// Ease pattern (Wave vs Burst). Surface only for Ease mode.
-    @Published var easePattern: EasePattern = .wave
-    @Published var stimulationActive = false
-    @Published var effectiveStrength: Int? = nil
-    @Published var breathingPhase: BreathingPhase? = nil
-    @Published var modeStatus: String = ""
-    @Published var activeChannel: ActiveChannel = .off
+    var easePattern: EasePattern = .wave
+    var stimulationActive = false
+    var effectiveStrength: Int? = nil
+    var breathingPhase: BreathingPhase? = nil
+    var modeStatus: String = ""
+    var activeChannel: ActiveChannel = .off
     /// Newest-first local session log (privacy-first, no cloud).
-    @Published private(set) var recentSessions: [SessionRecord] = []
+    private(set) var recentSessions: [SessionRecord] = []
     /// Opt-in Apple Health Mindful Minutes (write-only).
-    @Published var mindfulMinutesEnabled: Bool = false
+    var mindfulMinutesEnabled: Bool = false
     /// Opt-in local notification when session ends in background (privacy-first).
-    @Published var sessionEndAlertsEnabled: Bool = false
+    var sessionEndAlertsEnabled: Bool = false
     /// Opt-in morning/evening local reminders (no streak shame).
-    @Published var sessionRemindersEnabled: Bool = false
+    var sessionRemindersEnabled: Bool = false
     /// Opt-in local ambient pad during sessions (bundled only — no streaming).
-    @Published var ambientMusicEnabled: Bool = false
-    @Published var hapticTicksEnabled: Bool = false
+    var ambientMusicEnabled: Bool = false
+    var hapticTicksEnabled: Bool = false
     /// Opt-in: paired Joy-Cons play the taps.
-    @Published var joyConEnabled: Bool = false
-    @Published private(set) var joyConPlan = JoyConTapper.Plan()
-    @Published private(set) var joyConFound = JoyConTapper.Plan()
+    var joyConEnabled: Bool = false
+    private(set) var joyConPlan = JoyConTapper.Plan()
+    private(set) var joyConFound = JoyConTapper.Plan()
+    private(set) var ambientAudioPlaying: Bool = false
     var joyConStatus: String { JoyConTapper.status(joyConPlan) }
     var joyConPairingRows: [JoyConPairing.Row] { JoyConPairing.rows(found: joyConFound, working: joyConPlan) }
-    var canTestJoyCon: Bool { JoyConPairing.canTestTaps(working: joyConPlan, sessionPlaying: ambientAudio.isPlaying) }
-    /// System denied notifications while toggle is on (Still honesty).
-    @Published private(set) var sessionEndAlertsDenied: Bool = false
+    var canTestJoyCon: Bool { JoyConPairing.canTestTaps(working: joyConPlan, sessionPlaying: ambientAudioPlaying || ambientAudio.isPlaying) }
+    /// System denied notifications while end alerts toggle is on (Still honesty).
+    private(set) var sessionEndAlertsDenied: Bool = false
+    /// System denied notifications when enabling reminders.
+    private(set) var sessionRemindersDenied: Bool = false
+    /// True when either notification feature was blocked by iOS permission.
+    var notificationsDenied: Bool {
+        (sessionEndAlertsEnabled && sessionEndAlertsDenied) || sessionRemindersDenied
+    }
+    /// True while active session total is below the 60-minute ceiling.
+    var canExtendSession: Bool {
+        sessionTotalDuration < BLEConstants.maxSessionMinutes * 60
+    }
+    /// Mode whose description and research copy match the running/selected engine.
+    var effectiveInfoMode: StimulationMode {
+        if selectedMode == .painRelief, easePattern == .burst { return .headache }
+        if selectedMode == .calm, breathePace == .meditate { return .meditation }
+        return selectedMode
+    }
     /// Brief post-session message for wellness micro-feedback (cleared by UI).
-    @Published var completionBanner: String?
+    var completionBanner: String?
     /// Bumps only when user adjusts remaining time (±) — not wall-clock ticks.
-    @Published private(set) var userAdjustedRemainingToken: UInt64 = 0
+    private(set) var userAdjustedRemainingToken: UInt64 = 0
+    /// Bumps when unknown-battery grace window expires so `canStart` re-evaluates in SwiftUI.
+    private var batteryGraceRefreshToken: UInt64 = 0
+    /// Hook for app-level intent bridge drain when BLE becomes ready while UI isn't mounted.
+    @ObservationIgnored var onLinkReadyForIntents: (@MainActor () -> Void)?
 
     /// Production: `BluetoothManager`. Tests: `MockDeviceTransport` (no CoreBluetooth).
-    let ble: DeviceState
+    @ObservationIgnored let ble: DeviceState
     /// Production: system local notifications. Tests: recording double.
-    private let endNotifier: any SessionEndNotifying
+    @ObservationIgnored private let endNotifier: any SessionEndNotifying
+    /// Production: daily reminder notifications. Tests: recording double.
+    @ObservationIgnored private let reminderScheduler: any SessionReminderScheduling
     /// Production: HealthKit write-only. Tests: recording double.
-    private let mindfulStore: any MindfulMinutesWriting
+    @ObservationIgnored private let mindfulStore: any MindfulMinutesWriting
     /// Production: ActivityKit. Tests: recording double.
-    private let liveActivity: any SessionLiveActivityPresenting
+    @ObservationIgnored private let liveActivity: any SessionLiveActivityPresenting
     /// Production: bundled ambient pad. Tests: null double.
-    private let ambientAudio: any SessionAmbientAudioPlaying
+    @ObservationIgnored private let ambientAudio: any SessionAmbientAudioPlaying
     /// True after first auth fetch/callback for end alerts (avoids schedule-before-hydrate race).
-    private var sessionEndAlertsAuthResolved = false
+    @ObservationIgnored private var sessionEndAlertsAuthResolved = false
     /// Wall-clock start of the current run segment (legacy / restore fallback).
-    private var sessionWallStart: Date?
+    @ObservationIgnored private var sessionWallStart: Date?
     /// Open mindful segment start (closed on pause/stop).
-    private var mindfulSegmentStart: Date?
+    @ObservationIgnored private var mindfulSegmentStart: Date?
     /// Completed active segments for multi-sample HealthKit writes (pause gaps omitted).
-    private var mindfulSegments: [(start: Date, end: Date)] = []
+    @ObservationIgnored private var mindfulSegments: [(start: Date, end: Date)] = []
     /// Custom mode: soft re-entry after pause (not mid-session BLE drop).
-    private var customSoftOnNextResume = false
+    @ObservationIgnored private var customSoftOnNextResume = false
     /// Custom soft window begin (session elapsed) for local SoftStart steps.
-    private var customSoftBeginElapsed: Int?
+    @ObservationIgnored private var customSoftBeginElapsed: Int?
 
     // Computed
     var displayTime: String {
@@ -81,7 +105,8 @@ final class SessionViewModel: ObservableObject {
 
     var progress: Double {
         guard isRunning || isPaused, sessionTotalDuration > 0 else { return 0 }
-        return 1.0 - Double(remainingSeconds) / Double(sessionTotalDuration)
+        let raw = 1.0 - Double(remainingSeconds) / Double(sessionTotalDuration)
+        return min(1.0, max(0.0, raw))
     }
 
     /// Session may start only when idle, BLE ready, and pack not empty / mid-read (SessionBLE Start guard).
@@ -98,6 +123,7 @@ final class SessionViewModel: ObservableObject {
     /// User-facing reason Start is blocked (empty when canStart).
     var startBlockedReason: String? {
         guard !isRunning, !isPaused else { return nil }
+        if ble.isBluetoothUnauthorized { return "Allow Bluetooth in Settings" }
         if ble.isBluetoothOff { return "Turn on Bluetooth" }
         if !ble.isConnected { return "Searching for device…" }
         if !ble.isReady { return "Connecting…" }
@@ -115,6 +141,7 @@ final class SessionViewModel: ObservableObject {
     /// Wall seconds since current ready edge (nil when not ready).
     /// Public for SessionActionBridge Start battery-gate parity with `canStart`.
     var secondsSinceLinkReady: TimeInterval? {
+        _ = batteryGraceRefreshToken
         guard ble.isReady, let at = linkReadyAt else { return nil }
         return max(0, now().timeIntervalSince(at))
     }
@@ -137,60 +164,60 @@ final class SessionViewModel: ObservableObject {
         return max(60, timerMinutes * 60)
     }
 
-    private var countdownTimer: Timer?
-    private var keepaliveTask: Task<Void, Never>?
-    private var statusPollTimer: Timer?
-    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    private var isInBackground = false
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var keepaliveTask: Task<Void, Never>?
+    @ObservationIgnored private var statusPollTask: Task<Void, Never>?
+    @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var isInBackground = false
+    /// Read-only view of whether the VM currently believes the app is in background.
+    var isBackgrounded: Bool { isInBackground }
 
-    private var engine: ModeEngine?
+    @ObservationIgnored private var engine: ModeEngine?
     private var sessionTotalDuration = 0
     private var elapsed: Int { sessionTotalDuration - remainingSeconds }
 
     // Wall-clock tracking (internal for testability)
-    var sessionStartDate: Date?
-    var accumulatedPauseTime: TimeInterval = 0
-    private var pauseStartDate: Date?
-    var backgroundEntryDate: Date?
+    @ObservationIgnored var sessionStartDate: Date?
+    @ObservationIgnored var accumulatedPauseTime: TimeInterval = 0
+    @ObservationIgnored private var pauseStartDate: Date?
+    @ObservationIgnored var backgroundEntryDate: Date?
     /// When BLE last became ready — battery-unknown grace for Start gate.
     private(set) var linkReadyAt: Date?
     /// When mid-run link dropped — offline auto-pause timer.
     private(set) var offlineSince: Date?
     /// Clock inject for grace / offline tests; production uses wall clock.
-    var now: () -> Date = { Date() }
-    private var batteryGraceRefreshTask: Task<Void, Never>?
-    private var offlineAutoPauseTask: Task<Void, Never>?
-    /// False until disk restore finishes. The ready publisher emits on subscribe.
-    private var acceptsLinkReady = false
+    @ObservationIgnored var now: () -> Date = { Date() }
+    @ObservationIgnored private var batteryGraceRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var offlineAutoPauseTask: Task<Void, Never>?
+    /// False until disk restore finishes.
+    @ObservationIgnored private var acceptsLinkReady = false
 
     /// Durable send-off flag. True for the whole run, and after stop or pause.
     /// Disk keeps it so the next launch can send off. A dead process cannot send.
     /// An idle or paused off ACK clears it when no program write remains.
-    /// `@Published` so PendingOffBanner dismisses as soon as off ACK lands.
-    @Published private(set) var pendingDeactivate = false {
+    private(set) var pendingDeactivate = false {
         didSet {
             AppPreferences.setPendingDeactivate(pendingDeactivate, defaults: defaults)
-            if pendingDeactivate {
-                startPendingOffRetryLoop()
+            if pendingDeactivate, !isRunning {
+                startPendingOffRetryLoop(delayFirst: ble.hasPendingWrites)
             } else {
                 stopPendingOffRetryLoop()
             }
         }
     }
     /// Bumps only when hardware off is confirmed via write success (haptic trigger).
-    @Published private(set) var deviceOffConfirmedToken: UInt64 = 0
-    private var backgroundWatchTask: Task<Void, Never>?
-    private var backgroundPingTask: Task<Void, Never>?
-    private var pendingOffRetryTask: Task<Void, Never>?
+    private(set) var deviceOffConfirmedToken: UInt64 = 0
+    @ObservationIgnored private var backgroundWatchTask: Task<Void, Never>?
+    @ObservationIgnored private var backgroundPingTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingOffRetryTask: Task<Void, Never>?
     /// A running mode report disagreed with the program. The next tick reasserts.
-    private var modeMismatchReassertDue = false
-    private let modeLog = Logger(subsystem: "io.github.stefanpenner.OpenPulse", category: "Session")
-    private var lastModeReassertAt: Date?
+    @ObservationIgnored private var modeMismatchReassertDue = false
+    @ObservationIgnored private let modeLog = Logger(subsystem: "io.github.stefanpenner.OpenPulse", category: "Session")
+    @ObservationIgnored private var lastModeReassertAt: Date?
     /// Least seconds between mismatch reasserts. A stuck mismatch must not blip stim every tick.
-    private let modeReassertMinGap: TimeInterval = 15
+    @ObservationIgnored private let modeReassertMinGap: TimeInterval = 15
     /// Last elapsed second fed to the engine — large jumps need absolute reassert.
-    private var lastTickElapsed: Int?
+    @ObservationIgnored private var lastTickElapsed: Int?
     /// Min wall gap (seconds) before absolute off+reprogram. Must exceed 5s watch + 10s BLE ping
     /// so normal background polls do not blip stim every few seconds.
     static let absoluteReassertMinGapSeconds = 15
@@ -199,6 +226,7 @@ final class SessionViewModel: ObservableObject {
         defaults: UserDefaults = .standard,
         ble: DeviceState = BluetoothManager(),
         endNotifier: (any SessionEndNotifying)? = nil,
+        reminderScheduler: (any SessionReminderScheduling)? = nil,
         mindfulStore: (any MindfulMinutesWriting)? = nil,
         liveActivity: (any SessionLiveActivityPresenting)? = nil,
         ambientAudio: (any SessionAmbientAudioPlaying)? = nil,
@@ -208,6 +236,7 @@ final class SessionViewModel: ObservableObject {
         self.defaults = defaults
         self.ble = ble
         self.endNotifier = endNotifier ?? SystemSessionEndNotifier()
+        self.reminderScheduler = reminderScheduler ?? SystemSessionReminderScheduler()
         self.mindfulStore = mindfulStore ?? MindfulMinutesStore()
         self.liveActivity = liveActivity ?? SessionLiveActivityController()
         self.ambientAudio = ambientAudio ?? SessionAmbientAudio()
@@ -216,11 +245,10 @@ final class SessionViewModel: ObservableObject {
             strength = last
         }
         recentSessions = SessionHistory.load(defaults: defaults)
-        // Load without re-writing (set after property exists)
-        // Note: pendingDeactivate didSet will re-persist same value — fine.
+        // Load persisted pending-off before wiring callbacks (didSet does not fire in init).
         pendingDeactivate = AppPreferences.pendingDeactivate(defaults: defaults)
         customChannelCommand = AppPreferences.customChannel(defaults: defaults)
-        debugActiveChannel = customChannelCommand == "0" ? "0" : customChannelCommand
+        debugActiveChannel = customChannelCommand
         mindfulMinutesEnabled = AppPreferences.mindfulMinutesEnabled(defaults: defaults)
         sessionEndAlertsEnabled = AppPreferences.sessionEndAlertsEnabled(defaults: defaults)
         sessionRemindersEnabled = AppPreferences.sessionRemindersEnabled(defaults: defaults)
@@ -234,6 +262,11 @@ final class SessionViewModel: ObservableObject {
             self.joyConPlan = plan
             self.joyConFound = self.ambientAudio.joyConFound
         }
+        self.ambientAudio.onPlayingChange = { [weak self] in
+            guard let self else { return }
+            self.ambientAudioPlaying = self.ambientAudio.isPlaying
+        }
+        ambientAudioPlaying = self.ambientAudio.isPlaying
         if joyConEnabled { syncAmbientAudio() }
         // Off → resolved (no schedule). On → wait for fetch before any schedule.
         sessionEndAlertsAuthResolved = !sessionEndAlertsEnabled
@@ -243,7 +276,7 @@ final class SessionViewModel: ObservableObject {
         }
         // Rebuild quiet reminders if still opted in (idempotent)
         if sessionRemindersEnabled {
-            SessionReminderScheduler.reschedule(
+            self.reminderScheduler.reschedule(
                 enabled: true,
                 morningHour: AppPreferences.sessionReminderMorningHour(defaults: defaults),
                 eveningHour: AppPreferences.sessionReminderEveningHour(defaults: defaults)
@@ -274,6 +307,7 @@ final class SessionViewModel: ObservableObject {
                 self.pendingDeactivate = true
                 if self.ble.isReady {
                     self.flushPendingDeactivateIfNeeded()
+                    self.startPendingOffRetryLoop(delayFirst: true)
                 }
             }
         }
@@ -293,30 +327,19 @@ final class SessionViewModel: ObservableObject {
             self?.handleModeReport(mode)
         }
 
-        // Nested ObservableObject — forward synchronously (already MainActor)
-        ble.objectWillChange
-            .sink { [weak self] _ in
-                self?.objectWillChange.send()
-                self?.considerEmptyBatteryPause()
+        // Post-mutation didSet callbacks — always observe fresh BLE state (no Combine willSet races).
+        ble.onBatteryStateChanged = { [weak self] in
+            guard let self else { return }
+            self.considerEmptyBatteryPause()
+            if self.canStart {
+                self.onLinkReadyForIntents?()
             }
-            .store(in: &cancellables)
+        }
 
-        // Battery sample / charge changes (published) — mid-session empty safety
-        ble.$batteryPercentage
-            .combineLatest(ble.$batterySampleConfirmed, ble.$isCharging)
-            .sink { [weak self] _, _, _ in
-                self?.considerEmptyBatteryPause()
-            }
-            .store(in: &cancellables)
-
-        // Restart keepalive/poll when connection comes back
-        ble.$isReady
-            .removeDuplicates()
-            .sink { [weak self] ready in
-                guard let self, self.acceptsLinkReady else { return }
-                self.handleLinkReady(ready)
-            }
-            .store(in: &cancellables)
+        ble.onReadyChanged = { [weak self] ready in
+            guard let self, self.acceptsLinkReady else { return }
+            self.handleLinkReady(ready)
+        }
 
         // Already ready at init (mocks) — seed grace clock. Do not clear disk yet.
         if ble.isReady {
@@ -335,15 +358,9 @@ final class SessionViewModel: ObservableObject {
                 handleLinkReady(true)
             }
         }
-        // Cold launch: durable HW-off may outlive session clear — arm retry when ready
-        if PendingOffPolicy.shouldFlushOnReady(
-            pendingDeactivate: pendingDeactivate,
-            isLinkReady: ble.isReady,
-            isRunning: isRunning
-        ) {
-            flushPendingDeactivateIfNeeded()
-            startPendingOffRetryLoop()
-        } else if pendingDeactivate {
+        // Cold launch: when link is not ready yet, arm retry loop for durable HW-off.
+        // (When `ble.isReady` and idle/paused, `handleLinkReady(true)` above already flushed + armed retry.)
+        if !ble.isReady, pendingDeactivate, !isRunning {
             startPendingOffRetryLoop()
         }
     }
@@ -370,8 +387,7 @@ final class SessionViewModel: ObservableObject {
         startStatusPoll()
     }
 
-    /// `@Published` emits in willSet, so `ble.isReady` is still the previous value here.
-    /// Use `ready`. The first event is ignored until restore has read the offline clock.
+    /// Post-mutation ready transition from `DeviceState.isReady.didSet`.
     private func handleLinkReady(_ ready: Bool) {
         if ready {
             let action = SessionLinkSafety.readyAfterDrop(
@@ -406,10 +422,12 @@ final class SessionViewModel: ObservableObject {
                 resumeSessionOnDevice(linkReady: true)
             } else {
                 flushPendingDeactivateIfNeeded(linkReady: true)
-                startPendingOffRetryLoop()
+                startPendingOffRetryLoop(delayFirst: true)
             }
+            onLinkReadyForIntents?()
         } else {
             linkReadyAt = nil
+            stopStatusPoll()
             batteryGraceRefreshTask?.cancel()
             batteryGraceRefreshTask = nil
             if isRunning {
@@ -433,7 +451,10 @@ final class SessionViewModel: ObservableObject {
             guard self.ble.isReady else { return }
             // Still blocked only if sample never confirmed (or still nil empty path)
             guard !self.ble.batterySampleConfirmed || self.ble.batteryPercentage == nil else { return }
-            self.objectWillChange.send()
+            self.batteryGraceRefreshToken &+= 1
+            if self.canStart {
+                self.onLinkReadyForIntents?()
+            }
         }
     }
 
@@ -476,24 +497,28 @@ final class SessionViewModel: ObservableObject {
             let rem = sessionTotalDuration - elapsedSeconds
             if rem <= 0 {
                 setOfflineSince(nil)
-                stop(reason: .completed)
+                stop(reason: .completed, linkReady: linkReady)
                 return
             }
             remainingSeconds = rem
         }
-        pause(linkReady: linkReady)
+        pause(linkReady: linkReady, at: freeze)
         pauseStartDate = freeze
         persistSession()
-        pushLiveActivity()
+        pushLiveActivity(isLinkReady: linkReady)
     }
 
     /// Confirmed empty pack mid-session → pause + durable off (comfort/safety).
-    func considerEmptyBatteryPause() {
+    func considerEmptyBatteryPause(
+        batteryPercent: Int? = nil,
+        sampleConfirmed: Bool? = nil,
+        isCharging: Bool? = nil
+    ) {
         guard SessionSafety.shouldPauseForEmptyBattery(
             isRunning: isRunning,
-            batteryPercent: ble.batteryPercentage,
-            isCharging: ble.isCharging,
-            sampleConfirmed: ble.batterySampleConfirmed
+            batteryPercent: batteryPercent ?? ble.batteryPercentage,
+            isCharging: isCharging ?? ble.isCharging,
+            sampleConfirmed: sampleConfirmed ?? ble.batterySampleConfirmed
         ) else { return }
         pause()
     }
@@ -588,8 +613,9 @@ final class SessionViewModel: ObservableObject {
     /// Local minutes logged today (Still “minutes today” line).
     var minutesToday: Int {
         let cal = Calendar.current
+        let today = now()
         let secs = recentSessions
-            .filter { cal.isDateInToday($0.endedAt) }
+            .filter { cal.isDate($0.endedAt, inSameDayAs: today) }
             .reduce(0) { $0 + max(0, $1.durationSeconds) }
         return secs / 60
     }
@@ -616,7 +642,11 @@ final class SessionViewModel: ObservableObject {
         }
 
         endNotifier.cancel()
-        startCountdown()
+        if isInBackground {
+            armBackgroundRunLoops()
+        } else {
+            startCountdown()
+        }
         startKeepalive()
         persistSession()
         pushLiveActivity(start: true)
@@ -633,8 +663,10 @@ final class SessionViewModel: ObservableObject {
         sessionWallStart = sessionStartDate
         accumulatedPauseTime = 0
         pauseStartDate = nil
-        backgroundEntryDate = nil
+        backgroundEntryDate = isInBackground ? sessionStartDate : nil
         lastTickElapsed = nil
+        modeMismatchReassertDue = false
+        lastModeReassertAt = nil
         // Arm before the program. A running off ACK does not clear this flag.
         pendingDeactivate = true
     }
@@ -736,22 +768,24 @@ final class SessionViewModel: ObservableObject {
 
     /// One status path for app UI + Live Activity (pending / offline / phase).
     var sessionStatusText: String {
+        sessionStatusText(isLinkReady: ble.isReady)
+    }
+
+    private func sessionStatusText(isLinkReady: Bool) -> String {
         LiveActivityPresentation.statusLine(
             isPaused: isPaused,
             isRunning: isRunning,
             pendingDeviceOff: pendingDeactivate,
             modeStatus: modeStatus,
             modeName: selectedMode.name,
-            isLinkReady: ble.isReady
+            isLinkReady: isLinkReady
         )
     }
 
-
-
     private func pushLiveActivity(start: Bool = false, isLinkReady: Bool? = nil) {
-        let status = sessionStatusText
-        // Optional override: ready-false sink may race; callers can force link honesty
+        // Optional override: ready sink fires in willSet; callers can force link honesty
         let linkReady = isLinkReady ?? ble.isReady
+        let status = sessionStatusText(isLinkReady: linkReady)
         if start {
             liveActivity.start(
                 mode: selectedMode,
@@ -792,7 +826,7 @@ final class SessionViewModel: ObservableObject {
         let historicalEnd: Date?
     }
 
-    func stop(reason: StopReason = .user) {
+    func stop(reason: StopReason = .user, linkReady: Bool? = nil) {
         guard isRunning || isPaused else { return }
 
         let end = stopSnapshot(reason: reason)
@@ -804,9 +838,10 @@ final class SessionViewModel: ObservableObject {
         stopRunLoops(reason: reason)
         clearPersistedSession()
 
-        requestDeviceOff(andQueryStatus: false)
+        requestDeviceOff(andQueryStatus: false, linkReady: linkReady)
         endLiveActivity(end)
         ambientAudio.stop(fade: true)
+        ambientAudioPlaying = ambientAudio.isPlaying
 
         recordSessionHistory(end)
         saveMindfulForStop(end)
@@ -839,7 +874,6 @@ final class SessionViewModel: ObservableObject {
         remainingSeconds = 0
         sessionTotalDuration = 0
         UIApplication.shared.isIdleTimerDisabled = false
-        isInBackground = false
         endBackgroundTaskIfNeeded()
         backgroundWatchTask?.cancel()
         backgroundWatchTask = nil
@@ -849,10 +883,11 @@ final class SessionViewModel: ObservableObject {
 
     /// Completed practice ends at the planned instant, not at a late stop.
     private func closeMindfulForStop(_ end: StopSnapshot) {
+        let wallNow = now()
         if end.reason == .completed, let hist = end.historicalEnd {
-            closeMindfulSegment(at: min(Date(), hist))
+            closeMindfulSegment(at: min(wallNow, hist))
         } else {
-            closeMindfulSegment()
+            closeMindfulSegment(at: wallNow)
         }
     }
 
@@ -867,6 +902,8 @@ final class SessionViewModel: ObservableObject {
     private func clearStimulationState() {
         customSoftOnNextResume = false
         customSoftBeginElapsed = nil
+        modeMismatchReassertDue = false
+        lastModeReassertAt = nil
         engine = nil
         stimulationActive = false
         effectiveStrength = nil
@@ -896,7 +933,9 @@ final class SessionViewModel: ObservableObject {
     private func recordSessionHistory(_ end: StopSnapshot) {
         AppPreferences.saveLastStrength(end.strength, defaults: defaults)
         guard end.planned > 0 else { return }
+        let wallNow = now()
         let loggedDuration = end.reason == .completed ? end.planned : end.elapsedActive
+        let loggedEnd = (end.reason == .completed ? end.historicalEnd : nil).map { min(wallNow, $0) } ?? wallNow
         SessionHistory.append(
             mode: end.mode,
             durationSeconds: loggedDuration,
@@ -904,19 +943,21 @@ final class SessionViewModel: ObservableObject {
             completed: end.reason == .completed,
             breathePace: breathePace,
             easePattern: easePattern,
-            defaults: defaults
+            defaults: defaults,
+            now: loggedEnd
         )
         recentSessions = SessionHistory.load(defaults: defaults)
     }
 
     private func saveMindfulForStop(_ end: StopSnapshot) {
         guard end.reason == .completed || end.elapsedActive >= 60 else { return }
-        let mindfulEnd = (end.reason == .completed ? end.historicalEnd : nil) ?? Date()
+        let wallNow = now()
+        let mindfulEnd = (end.reason == .completed ? end.historicalEnd : nil) ?? wallNow
         let duration = end.reason == .completed ? end.planned : end.elapsedActive
         saveMindfulMinutesIfEnabled(
             mode: end.mode,
             durationSeconds: duration,
-            end: min(Date(), mindfulEnd)
+            end: min(wallNow, mindfulEnd)
         )
     }
 
@@ -954,8 +995,9 @@ final class SessionViewModel: ObservableObject {
             // Block schedule until auth callback (denied race)
             sessionEndAlertsAuthResolved = false
             endNotifier.requestAuthorizationIfNeeded { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.sessionEndAlertsEnabled else { return }
                 self.sessionEndAlertsDenied = !granted
+                if granted { self.sessionRemindersDenied = false }
                 self.sessionEndAlertsAuthResolved = true
                 if granted, self.isInBackground {
                     self.scheduleSessionEndAlertIfNeeded()
@@ -1011,6 +1053,7 @@ final class SessionViewModel: ObservableObject {
             isPaused: isPaused,
             isInBackground: isInBackground
         )
+        ambientAudioPlaying = ambientAudio.isPlaying
     }
 
     /// Opt-in local morning/evening “when ready” reminders (no guilt, no tracking).
@@ -1020,34 +1063,49 @@ final class SessionViewModel: ObservableObject {
         let morning = AppPreferences.sessionReminderMorningHour(defaults: defaults)
         let evening = AppPreferences.sessionReminderEveningHour(defaults: defaults)
         if enabled {
+            sessionRemindersDenied = false
             endNotifier.requestAuthorizationIfNeeded { [weak self] granted in
-                guard let self else { return }
+                guard let self, self.sessionRemindersEnabled else { return }
                 if granted {
-                    SessionReminderScheduler.reschedule(
+                    self.sessionRemindersDenied = false
+                    self.sessionEndAlertsDenied = false
+                    self.reminderScheduler.reschedule(
                         enabled: true,
                         morningHour: morning,
                         eveningHour: evening
                     )
                 } else {
+                    self.sessionRemindersDenied = true
                     self.sessionRemindersEnabled = false
                     AppPreferences.setSessionRemindersEnabled(false, defaults: self.defaults)
-                    SessionReminderScheduler.reschedule(enabled: false, morningHour: morning, eveningHour: evening)
+                    self.reminderScheduler.reschedule(enabled: false, morningHour: morning, eveningHour: evening)
                 }
             }
         } else {
-            SessionReminderScheduler.reschedule(enabled: false, morningHour: morning, eveningHour: evening)
+            sessionRemindersDenied = false
+            reminderScheduler.reschedule(enabled: false, morningHour: morning, eveningHour: evening)
         }
     }
 
-    /// Refresh system notification permission (settings sheet onAppear).
+    /// Refresh system notification permission (settings sheet onAppear / foreground return).
     func refreshSessionEndAlertAuthorization() {
-        guard sessionEndAlertsEnabled else {
+        guard sessionEndAlertsEnabled || sessionRemindersEnabled || sessionRemindersDenied else {
             sessionEndAlertsDenied = false
             sessionEndAlertsAuthResolved = true
             return
         }
         endNotifier.fetchCanDeliver { [weak self] canDeliver in
             guard let self else { return }
+            if canDeliver {
+                self.sessionRemindersDenied = false
+            } else if self.sessionRemindersEnabled {
+                self.sessionRemindersDenied = true
+            }
+            guard self.sessionEndAlertsEnabled else {
+                self.sessionEndAlertsDenied = false
+                self.sessionEndAlertsAuthResolved = true
+                return
+            }
             self.sessionEndAlertsDenied = !canDeliver
             self.sessionEndAlertsAuthResolved = true
             // Cold BG restore may have deferred schedule until auth resolved
@@ -1082,35 +1140,35 @@ final class SessionViewModel: ObservableObject {
             endsAt: endsAt,
             modeName: selectedMode.name,
             enabled: true,
-            now: Date()
+            now: now()
         )
     }
 
-    private func openMindfulSegment(at date: Date = Date()) {
+    private func openMindfulSegment(at date: Date? = nil) {
+        let stamp = date ?? now()
         if mindfulSegmentStart == nil {
-            mindfulSegmentStart = date
+            mindfulSegmentStart = stamp
             // Persist open segment for crash recovery
             if isRunning || isPaused {
-                defaults.set(date.timeIntervalSince1970, forKey: PersistKey.mindfulSegmentStart)
+                defaults.set(stamp.timeIntervalSince1970, forKey: PersistKey.mindfulSegmentStart)
             }
         }
     }
 
-    private func closeMindfulSegment(at date: Date = Date()) {
+    private func closeMindfulSegment(at date: Date? = nil) {
+        let stamp = date ?? now()
         guard let start = mindfulSegmentStart else { return }
-        if date > start {
-            mindfulSegments.append((start: start, end: date))
+        if stamp > start {
+            mindfulSegments.append((start: start, end: stamp))
         }
         mindfulSegmentStart = nil
         if isRunning || isPaused {
             // Keep closed segments durable until session ends
-            let segs: [[Double]] = mindfulSegments.map {
-                [$0.start.timeIntervalSince1970, $0.end.timeIntervalSince1970]
-            }
-            if let data = try? JSONEncoder().encode(segs) {
-                defaults.set(data, forKey: PersistKey.mindfulSegments)
-            }
-            defaults.removeObject(forKey: PersistKey.mindfulSegmentStart)
+            SessionPersistenceStore.saveMindfulSegments(
+                mindfulSegments.map { .init(start: $0.start, end: $0.end) },
+                openStart: nil,
+                to: defaults
+            )
         }
     }
 
@@ -1132,17 +1190,19 @@ final class SessionViewModel: ObservableObject {
         }
     }
 
-    func pause(linkReady: Bool? = nil) {
+    func pause(linkReady: Bool? = nil, at pauseAt: Date? = nil) {
         guard isRunning else { return }
         isPaused = true
         isRunning = false
+        modeMismatchReassertDue = false
         // Offline auto-pause (or user pause) ends the reconnect-running window
         setOfflineSince(nil)
         offlineAutoPauseTask?.cancel()
         offlineAutoPauseTask = nil
 
+        let stamp = pauseAt ?? now()
         // Close mindful segment so pause wall-time is not claimed as practice
-        closeMindfulSegment()
+        closeMindfulSegment(at: stamp)
 
         // Duty engines: next on soft-starts after pause (comfort)
         if var engine {
@@ -1154,10 +1214,15 @@ final class SessionViewModel: ObservableObject {
         }
 
         // Record pause start for wall-clock tracking
-        pauseStartDate = now()
+        pauseStartDate = stamp
 
         stopCountdown()
         stopKeepalive()
+        backgroundWatchTask?.cancel()
+        backgroundWatchTask = nil
+        backgroundPingTask?.cancel()
+        backgroundPingTask = nil
+        endBackgroundTaskIfNeeded()
         // Pause is not complete — cancel end alert so LA pause can't fire false "Session complete"
         endNotifier.cancel()
         // Allow screen sleep while paused (important for sleep sessions)
@@ -1173,7 +1238,7 @@ final class SessionViewModel: ObservableObject {
         activeChannel = .off
         modeStatus = "Paused"
         persistSession()
-        pushLiveActivity()
+        pushLiveActivity(isLinkReady: linkReady)
         syncAmbientAudio()
     }
 
@@ -1188,12 +1253,13 @@ final class SessionViewModel: ObservableObject {
         guard ble.isReady else { return }
         isPaused = false
         isRunning = true
+        modeMismatchReassertDue = false
         // Arm the off flag. A lead-0 ACK does not clear it.
         pendingDeactivate = true
 
-        // Accumulate paused duration
+        // Accumulate paused duration (clamped against backward wall-clock jumps)
         if let pauseStart = pauseStartDate {
-            accumulatedPauseTime += now().timeIntervalSince(pauseStart)
+            accumulatedPauseTime += max(0, now().timeIntervalSince(pauseStart))
             pauseStartDate = nil
         }
 
@@ -1208,16 +1274,16 @@ final class SessionViewModel: ObservableObject {
         // Same absolute path as foreground/ready (lead 0 + soft-after-pause)
         resumeSessionOnDevice()
 
-        startCountdown()
+        if isInBackground {
+            armBackgroundRunLoops()
+        } else {
+            startCountdown()
+        }
         startKeepalive()
         UIApplication.shared.isIdleTimerDisabled = true
         persistSession()
         pushLiveActivity()
         syncAmbientAudio()
-        // LA pause/resume may skip scene phase — re-arm end alert if still backgrounded
-        if isInBackground {
-            scheduleSessionEndAlertIfNeeded()
-        }
     }
 
     private func applyCustomChannelFlagsFromCommand() {
@@ -1271,7 +1337,10 @@ final class SessionViewModel: ObservableObject {
             break
         case .armOff:
             pendingDeactivate = true
-            flushPendingDeactivateIfNeeded()
+            if ble.isReady {
+                flushPendingDeactivateIfNeeded()
+                startPendingOffRetryLoop(delayFirst: true)
+            }
         case .clearPendingOff:
             confirmDeviceOff()
         case .reassert:
@@ -1281,14 +1350,15 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Consume a due mismatch reassert. True when it reprogrammed the pack.
-    private func reassertAfterModeMismatchIfDue() -> Bool {
+    private func reassertAfterModeMismatchIfDue(linkReady: Bool? = nil) -> Bool {
         guard modeMismatchReassertDue else { return false }
-        modeMismatchReassertDue = false
-        guard ble.isReady else { return false }
+        let ready = linkReady ?? ble.isReady
+        guard ready else { return false }
         let t = now()
         if let last = lastModeReassertAt, t.timeIntervalSince(last) < modeReassertMinGap { return false }
+        modeMismatchReassertDue = false
         lastModeReassertAt = t
-        resumeSessionOnDevice()
+        resumeSessionOnDevice(linkReady: ready)
         return true
     }
 
@@ -1302,14 +1372,16 @@ final class SessionViewModel: ObservableObject {
     }
 
     /// Retry off every few seconds while idle/paused + ready + pending.
-    private func startPendingOffRetryLoop() {
+    private func startPendingOffRetryLoop(delayFirst: Bool = false) {
         pendingOffRetryTask?.cancel()
-        guard pendingDeactivate else { return }
+        guard pendingDeactivate, !isRunning else { return }
         pendingOffRetryTask = Task { @MainActor [weak self] in
+            if delayFirst {
+                try? await Task.sleep(for: .seconds(2))
+            }
             while !Task.isCancelled {
-                guard let self, self.pendingDeactivate else { return }
-                // Never spam off during an active session (duty-cycle uses absolute reassert)
-                if !self.isRunning, self.ble.isReady {
+                guard let self, self.pendingDeactivate, !self.isRunning else { return }
+                if self.ble.isReady {
                     self.flushPendingDeactivateIfNeeded()
                 }
                 try? await Task.sleep(for: .seconds(2))
@@ -1331,7 +1403,6 @@ final class SessionViewModel: ObservableObject {
     /// Prefer ready link for off command; otherwise queue pending off.
     /// Always leaves pending true so process death after send still re-offs on next ready.
     private func requestDeviceOff(andQueryStatus: Bool, linkReady: Bool? = nil) {
-        pendingDeactivate = true
         let ready = linkReady ?? ble.isReady
         if ready {
             // Drop queued channel/strength so they cannot re-enable after off
@@ -1339,11 +1410,16 @@ final class SessionViewModel: ObservableObject {
             ble.sendCommand(BLEConstants.deactivateCommand)
             if andQueryStatus { queryStatus() }
         }
+        pendingDeactivate = true
+        if !isRunning {
+            // If we already dispatched an off command on a ready link, wait 2s before retrying.
+            startPendingOffRetryLoop(delayFirst: ready)
+        }
     }
 
-    @Published var debugActiveChannel: String = ""
+    var debugActiveChannel: String = ""
     /// Last custom channel command ("A","B","C","D","0") for reconnect + process kill.
-    private(set) var customChannelCommand: String = "D" {
+    @ObservationIgnored private(set) var customChannelCommand: String = "D" {
         didSet {
             AppPreferences.saveCustomChannel(customChannelCommand, defaults: defaults)
         }
@@ -1352,6 +1428,12 @@ final class SessionViewModel: ObservableObject {
     func sendDebugCommand(_ cmd: String) {
         // Only while running with a ready link — never flip UI off without a real write path
         guard isRunning, ble.isReady else { return }
+        guard ["0", "A", "B", "C", "D"].contains(cmd) else { return }
+        // Manual override cancels any pending custom soft-start so next tick won't undercut it.
+        if customSoftBeginElapsed != nil {
+            clearCustomSoftBegin(durable: true)
+        }
+        effectiveStrength = nil
         ble.sendCommand(cmd + "\n")
         debugActiveChannel = cmd
         switch cmd {
@@ -1359,27 +1441,29 @@ final class SessionViewModel: ObservableObject {
             stimulationActive = false
             activeChannel = .off
             customChannelCommand = "0"
-            debugActiveChannel = "0"
+            modeStatus = "Custom · Off"
         case "A":
             stimulationActive = true
             activeChannel = .left
             customChannelCommand = "A"
+            modeStatus = "Custom · Manual"
             ble.sendCommand(BLEConstants.strengthCommand(strength))
         case "C":
             stimulationActive = true
             activeChannel = .right
             customChannelCommand = "C"
+            modeStatus = "Custom · Manual"
             ble.sendCommand(BLEConstants.strengthCommand(strength))
         case "B", "D":
             stimulationActive = true
             activeChannel = .bilateral
             customChannelCommand = cmd
+            modeStatus = "Custom · Manual"
             ble.sendCommand(BLEConstants.strengthCommand(strength))
         default:
-            if cmd != "0" {
-                ble.sendCommand(BLEConstants.strengthCommand(strength))
-            }
+            break
         }
+        pushLiveActivity()
     }
 
     /// Reprogram custom channel after pause/reconnect. OFF stays off; otherwise restore last channel.
@@ -1492,7 +1576,14 @@ final class SessionViewModel: ObservableObject {
         // Minus at/below floor must not extend time (max(60, remaining-60) trap)
         if seconds < 0, remainingSeconds <= 60 { return }
         let maxTotal = BLEConstants.maxSessionMinutes * 60
-        let newRemaining = max(60, min(maxTotal, remainingSeconds + seconds))
+        let cappedDelta: Int
+        if seconds > 0 {
+            let maxAdd = max(0, maxTotal - sessionTotalDuration)
+            cappedDelta = min(seconds, maxAdd)
+        } else {
+            cappedDelta = seconds
+        }
+        let newRemaining = max(60, min(maxTotal, remainingSeconds + cappedDelta))
         let delta = newRemaining - remainingSeconds
         guard delta != 0 else { return }
         remainingSeconds = newRemaining
@@ -1582,12 +1673,18 @@ final class SessionViewModel: ObservableObject {
         )
         self.engine = engine
         lastTickElapsed = elapsed
-        let cmds = StrengthWritePolicy.bleCommands(
-            userBase: userBase,
-            tickCommands: result.commands
-        )
-        if !cmds.isEmpty {
-            sendSessionCommands(cmds)
+        if result.isStimulationActive {
+            // Respect engine-held comfort level (e.g. Sleep mid-fade hold) instead of jumping up to userBase.
+            let targetLevel = result.effectiveStrength ?? userBase
+            let cmds = StrengthWritePolicy.bleCommands(
+                userBase: targetLevel,
+                tickCommands: result.commands
+            )
+            if !cmds.isEmpty {
+                sendSessionCommands(cmds)
+            }
+        } else if !result.commands.isEmpty {
+            sendSessionCommands(result.commands)
         }
         applyTickResult(result)
     }
@@ -1612,39 +1709,40 @@ final class SessionViewModel: ObservableObject {
         let wallNow = now()
         let totalElapsed = wallNow.timeIntervalSince(startDate)
         let activeElapsed = totalElapsed - accumulatedPauseTime
-        let elapsedSeconds = Int(activeElapsed)
+        let elapsedSeconds = max(0, Int(activeElapsed))
         let newRemaining = max(0, sessionTotalDuration - elapsedSeconds)
 
         if newRemaining <= 0 {
-            stop(reason: .completed)
+            stop(reason: .completed, linkReady: linkReady)
             return
         }
 
         remainingSeconds = newRemaining
         if advanceEngine {
-            advanceEngineForElapsed(absoluteIfJumped: absoluteIfJumped)
+            advanceEngineForElapsed(absoluteIfJumped: absoluteIfJumped, linkReady: linkReady)
         }
         if isRunning || isPaused {
-            pushLiveActivity()
+            pushLiveActivity(isLinkReady: linkReady)
         }
     }
 
     /// Edge tick for normal 1s advances. Absolute reassert only on large wall gaps
     /// so 5s watch / 10s BLE ping do not blip continuous modes.
     /// Duty/breath/burst use a tighter gap while backgrounded (edge honesty).
-    private func advanceEngineForElapsed(absoluteIfJumped: Bool) {
+    private func advanceEngineForElapsed(absoluteIfJumped: Bool, linkReady: Bool? = nil) {
         let current = elapsed
         let gap = lastTickElapsed.map { abs(current - $0) } ?? 0
         let threshold = absoluteReassertThresholdSeconds
         let jumped = gap >= threshold
-        if absoluteIfJumped, jumped, ble.isReady, isRunning {
+        let ready = linkReady ?? ble.isReady
+        if absoluteIfJumped, jumped, ready, isRunning {
             // Forced brief off — then absolute phase (A/0 + strength as needed)
             ble.cancelProgramWrites()
             ble.sendCommand(BLEConstants.deactivateCommand)
-            resumeSessionOnDevice()
+            resumeSessionOnDevice(linkReady: ready)
             return
         }
-        processTick()
+        processTick(linkReady: linkReady)
         lastTickElapsed = current
     }
 
@@ -1667,25 +1765,31 @@ final class SessionViewModel: ObservableObject {
         scenePhaseTransition(wentToBackground: false, returnedToForeground: true)
     }
 
+    private func armBackgroundRunLoops() {
+        stopCountdown()
+        beginBackgroundTaskIfNeeded()
+        startBackgroundExpiryWatch()
+        // Kick off the BLE notification loop: send a battery query so the device
+        // responds, which wakes us up (bluetooth-central), where we send keepalive
+        // + another query, creating a self-sustaining cycle.
+        scheduleBLEPing()
+        scheduleSessionEndAlertIfNeeded()
+    }
+
     private func scenePhaseTransition(wentToBackground: Bool, returnedToForeground: Bool) {
         if wentToBackground {
-            guard isRunning else { return }
             isInBackground = true
+            guard isRunning else {
+                syncAmbientAudio()
+                return
+            }
             backgroundEntryDate = now()
-            // Stop the countdown timer — it won't fire reliably in background.
-            stopCountdown()
             persistSession()
             // Refresh Island before suspend: freezes endsAt if offline, locks remaining
             pushLiveActivity()
             // v1 ambience: no audio background mode — pause pad while away
             syncAmbientAudio()
-            beginBackgroundTaskIfNeeded()
-            startBackgroundExpiryWatch()
-            // Kick off the BLE notification loop: send a battery query so the device
-            // responds, which wakes us up (bluetooth-central), where we send keepalive
-            // + another query, creating a self-sustaining cycle.
-            scheduleBLEPing()
-            scheduleSessionEndAlertIfNeeded()
+            armBackgroundRunLoops()
         }
 
         if returnedToForeground {
@@ -1693,19 +1797,22 @@ final class SessionViewModel: ObservableObject {
             // Use inject `now` (same clock as BG stamp) so tests and wall math agree
             let secondsInBackground = backgroundEntryDate.map { now().timeIntervalSince($0) }
             let wasOffline = offlineSince != nil || !ble.isReady
+            // Capture background threshold while `isInBackground` is still true (11s for edge modes).
+            let reassertGap = TimeInterval(absoluteReassertThresholdSeconds)
             isInBackground = false
             backgroundEntryDate = nil
             backgroundWatchTask?.cancel()
             backgroundWatchTask = nil
+            backgroundPingTask?.cancel()
+            backgroundPingTask = nil
             endBackgroundTaskIfNeeded()
             endNotifier.cancel()
-            // Resume pad if still running + opted in (even if session already ended while away)
-            syncAmbientAudio()
-            guard isRunning else { return }
+            guard isRunning else {
+                syncAmbientAudio()
+                return
+            }
             // Short switch + still linked: device kept running — do not blip with lead-0.
             // Long gap / offline: absolute reassert (duty honesty + comfort after drop).
-            // Edge modes (duty/breath) use tighter gap while backgrounded.
-            let reassertGap = TimeInterval(absoluteReassertThresholdSeconds)
             let reassert = SessionSafety.shouldReassertDeviceOnForeground(
                 isLinkReady: ble.isReady,
                 secondsInBackground: secondsInBackground,
@@ -1716,7 +1823,10 @@ final class SessionViewModel: ObservableObject {
             // reassert path processTicks via resumeSessionOnDevice.
             recalculateFromWallClock(absoluteIfJumped: false, advanceEngine: !reassert)
             // Only resume if the session is still active after recalculation.
-            guard isRunning else { return }
+            guard isRunning else {
+                syncAmbientAudio()
+                return
+            }
             if reassert {
                 resumeSessionOnDevice()
             } else {
@@ -1724,22 +1834,32 @@ final class SessionViewModel: ObservableObject {
                 startKeepalive()
                 pushLiveActivity()
             }
-            // Restart UI countdown timer
+            // Restart UI countdown timer and foreground ambience after confirming not expired.
             startCountdown()
+            syncAmbientAudio()
         }
+    }
+
+    private final class BGTaskIDBox: @unchecked Sendable {
+        var id: UIBackgroundTaskIdentifier = .invalid
     }
 
     private func beginBackgroundTaskIfNeeded() {
         endBackgroundTaskIfNeeded()
         // Expiration must finish before return — unstructured Task may not run before suspend.
         // UIKit may call this on a background queue; never main.sync from main.
-        backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "openpulse.session") { [weak self] in
-            guard let self else { return }
+        let box = BGTaskIDBox()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: "openpulse.session") { [weak self] in
             let expire: @MainActor () -> Void = {
-                if self.isRunning {
-                    self.recalculateFromWallClock(absoluteIfJumped: false, advanceEngine: false)
+                if let self {
+                    if self.isRunning {
+                        self.recalculateFromWallClock(absoluteIfJumped: false, advanceEngine: false)
+                    }
+                    self.endBackgroundTaskIfNeeded()
+                } else if box.id != .invalid {
+                    UIApplication.shared.endBackgroundTask(box.id)
+                    box.id = .invalid
                 }
-                self.endBackgroundTaskIfNeeded()
             }
             if Thread.isMainThread {
                 MainActor.assumeIsolated { expire() }
@@ -1749,6 +1869,7 @@ final class SessionViewModel: ObservableObject {
                 }
             }
         }
+        backgroundTaskID = box.id
     }
 
     private func endBackgroundTaskIfNeeded() {
@@ -1788,8 +1909,8 @@ final class SessionViewModel: ObservableObject {
         recalculateFromWallClock(absoluteIfJumped: true)
         guard isRunning, ble.isConnected else { return }
 
-        // Keepalive strength while stim is active (absolute path may have just programmed)
-        if stimulationActive {
+        // Keepalive strength while stim is active (skip if a mode mismatch is still pending)
+        if stimulationActive, !modeMismatchReassertDue {
             let s = effectiveStrength ?? strength
             ble.sendCommand(BLEConstants.strengthCommand(s))
         }
@@ -1811,33 +1932,35 @@ final class SessionViewModel: ObservableObject {
 
     private func startCountdown() {
         stopCountdown()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+        countdownTask = Task { @MainActor [weak self] in
+            let clock = ContinuousClock()
+            var nextTick = clock.now
+            while !Task.isCancelled {
+                nextTick = nextTick.advanced(by: .seconds(1))
+                try? await clock.sleep(until: nextTick, tolerance: .milliseconds(50))
+                guard !Task.isCancelled, let self, self.isRunning else { return }
                 // Gap threshold ≥15s blocks 1s jitter; large stalls still absolute
                 self.recalculateFromWallClock(absoluteIfJumped: true)
             }
         }
-        // .common so scroll/tracking does not stall session edges
-        RunLoop.main.add(timer, forMode: .common)
-        countdownTimer = timer
     }
 
     /// Idle and paused do not program the device (stop race / stale timer).
-    private func processTick() {
+    private func processTick(linkReady: Bool? = nil) {
         guard isRunning else { return }
 
         touchLastAlive()
-        if reassertAfterModeMismatchIfDue() { return }
+        if reassertAfterModeMismatchIfDue(linkReady: linkReady) { return }
         if engine == nil {
-            tickCustomProgram()
+            tickCustomProgram(linkReady: linkReady)
         } else {
-            tickEngineProgram()
+            tickEngineProgram(linkReady: linkReady)
         }
     }
 
-    private func tickEngineProgram() {
+    private func tickEngineProgram(linkReady: Bool? = nil) {
         guard var engine else { return }
+        let ready = linkReady ?? ble.isReady
         let result = engine.tick(
             elapsed: elapsed,
             totalDuration: sessionTotalDuration,
@@ -1845,21 +1968,23 @@ final class SessionViewModel: ObservableObject {
         )
         self.engine = engine
         lastTickElapsed = elapsed
-        if ble.isReady, !result.commands.isEmpty {
+        if ready, !result.commands.isEmpty {
             sendSessionCommands(result.commands)
         }
-        applyTickResult(result)
+        applyTickResult(result, linkReady: ready)
     }
 
-    private func tickCustomProgram() {
-        if let command = stepCustomSoft(), ble.isReady, stimulationActive {
+    private func tickCustomProgram(linkReady: Bool? = nil) {
+        let ready = linkReady ?? ble.isReady
+        if let command = stepCustomSoft(), ready, stimulationActive {
             ble.sendCommand(command)
         }
         lastTickElapsed = elapsed
     }
 
     /// Shared UI + durable comfort after an engine tick (timer or setStrength path).
-    private func applyTickResult(_ result: ModeTickResult) {
+    private func applyTickResult(_ result: ModeTickResult, linkReady: Bool? = nil) {
+        let ready = linkReady ?? ble.isReady
         // Persist soft snapshot while easing; clear when settled (takeover already persisted on setStrength)
         if result.isEasing {
             persistSession()
@@ -1879,7 +2004,7 @@ final class SessionViewModel: ObservableObject {
         }
 
         // Never claim stim without a ready link (SessionBLE)
-        if ble.isReady {
+        if ready {
             stimulationActive = result.isStimulationActive
             activeChannel = result.activeChannel
             effectiveStrength = result.effectiveStrength
@@ -1921,8 +2046,8 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func stopCountdown() {
-        countdownTimer?.invalidate()
-        countdownTimer = nil
+        countdownTask?.cancel()
+        countdownTask = nil
     }
 
     private func startKeepalive() {
@@ -1946,19 +2071,22 @@ final class SessionViewModel: ObservableObject {
 
     private func startStatusPoll() {
         stopStatusPoll()
-        statusPollTimer = Timer.scheduledTimer(withTimeInterval: BLEConstants.statusPollInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.queryStatus()
+        statusPollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(BLEConstants.statusPollInterval))
+                guard !Task.isCancelled, let self else { return }
+                self.queryStatus()
             }
         }
     }
 
     private func stopStatusPoll() {
-        statusPollTimer?.invalidate()
-        statusPollTimer = nil
+        statusPollTask?.cancel()
+        statusPollTask = nil
     }
 
     private func queryStatus() {
+        guard ble.isReady else { return }
         ble.sendCommand(BLEConstants.batteryQueryCommand)
         ble.sendCommand(BLEConstants.chargingQueryCommand)
     }
@@ -2020,6 +2148,7 @@ final class SessionViewModel: ObservableObject {
         }
 
         // Arm before the program. A running off ACK does not clear the flag.
+        modeMismatchReassertDue = false
         pendingDeactivate = true
         // Absolute program: leading off then phase (comfort after offline/pause/gap).
         if ready {
@@ -2034,7 +2163,7 @@ final class SessionViewModel: ObservableObject {
             )
             self.engine = engine
             sendSessionCommands(cmds)
-            processTick()
+            processTick(linkReady: ready)
         } else {
             // Custom mode — restore last channel (or stay off if user chose OFF)
             sendSessionCommands(customReconnectCommands())
@@ -2058,40 +2187,13 @@ final class SessionViewModel: ObservableObject {
         }
 
         startKeepalive()
-        pushLiveActivity()
+        pushLiveActivity(isLinkReady: ready)
     }
 
     // MARK: - Session Persistence
 
-    let defaults: UserDefaults
-    private enum PersistKey {
-        static let startDate = "session.startDate"
-        static let totalDuration = "session.totalDuration"
-        static let pauseTime = "session.accumulatedPauseTime"
-        static let pauseStartDate = "session.pauseStartDate"
-        static let isPaused = "session.isPaused"
-        static let mode = "session.mode"
-        static let feeling = "session.feeling"
-        static let strength = "session.strength"
-        static let breathePace = "session.breathePace"
-        static let easePattern = "session.easePattern"
-        /// Sleep phase length fixed at start so ±time survives process kill.
-        static let phaseLengthSeconds = "session.phaseLengthSeconds"
-        /// Last comfort / fade strength so reconnect after kill does not re-raise.
-        static let lastComfortStrength = "session.lastComfortStrength"
-        /// User raised mid-fade — holds across kill (separate from soft-complete at base).
-        static let userStrengthFloor = "session.userStrengthFloor"
-        static let mindfulSegments = "session.mindfulSegments"
-        static let mindfulSegmentStart = "session.mindfulSegmentStart"
-        /// Custom soft window begin (session elapsed) — survives process kill mid ease-in.
-        static let customSoftBeginElapsed = "session.customSoftBeginElapsed"
-        /// Engine soft snapshot (enabled/lastSent/begin) — process kill without undercut.
-        static let softSnapshot = "session.softSnapshot"
-        /// Wall time mid-run link dropped (durable auto-pause across process kill).
-        static let offlineSince = "session.offlineSince"
-        /// Last process-alive stamp (tick / BG / persist) — jetsam honesty without offlineSince.
-        static let lastAlive = "session.lastAlive"
-    }
+    @ObservationIgnored let defaults: UserDefaults
+    private typealias PersistKey = SessionPersistenceStore.Key
 
     /// Touch durable last-alive for kill-restore freeze (R90).
     private func touchLastAlive(_ date: Date? = nil) {
@@ -2100,55 +2202,36 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func persistSession() {
-        let d = defaults
-        d.set(sessionStartDate?.timeIntervalSince1970, forKey: PersistKey.startDate)
-        d.set(sessionTotalDuration, forKey: PersistKey.totalDuration)
-        d.set(accumulatedPauseTime, forKey: PersistKey.pauseTime)
-        d.set(pauseStartDate?.timeIntervalSince1970, forKey: PersistKey.pauseStartDate)
-        d.set(isPaused, forKey: PersistKey.isPaused)
-        d.set(selectedMode.rawValue, forKey: PersistKey.mode)
-        d.set(selectedFeeling?.rawValue, forKey: PersistKey.feeling)
-        d.set(strength, forKey: PersistKey.strength)
-        d.set(breathePace.rawValue, forKey: PersistKey.breathePace)
-        d.set(easePattern.rawValue, forKey: PersistKey.easePattern)
-        if isRunning || isPaused {
-            d.set(now().timeIntervalSince1970, forKey: PersistKey.lastAlive)
-        }
-        if let softBegin = customSoftBeginElapsed {
-            d.set(softBegin, forKey: PersistKey.customSoftBeginElapsed)
-        } else {
-            d.removeObject(forKey: PersistKey.customSoftBeginElapsed)
-        }
-        if var eng = engine, let snap = eng.softSnapshot(),
-           let data = try? JSONEncoder().encode(snap) {
-            d.set(data, forKey: PersistKey.softSnapshot)
-            engine = eng
-        } else {
-            d.removeObject(forKey: PersistKey.softSnapshot)
-        }
-        // Mindful multi-segment honesty across process death
-        let segs: [[Double]] = mindfulSegments.map {
-            [$0.start.timeIntervalSince1970, $0.end.timeIntervalSince1970]
-        }
-        if let data = try? JSONEncoder().encode(segs) {
-            d.set(data, forKey: PersistKey.mindfulSegments)
-        }
-        d.set(mindfulSegmentStart?.timeIntervalSince1970, forKey: PersistKey.mindfulSegmentStart)
+        guard let startDate = sessionStartDate else { return }
+        let phaseLen = defaults.integer(forKey: PersistKey.phaseLengthSeconds)
+        let comfort = defaults.integer(forKey: PersistKey.lastComfortStrength)
+        let pin = defaults.integer(forKey: PersistKey.userStrengthFloor)
+        let snapshot = PersistedSession(
+            startDate: startDate,
+            totalDuration: sessionTotalDuration,
+            accumulatedPauseTime: accumulatedPauseTime,
+            pauseStartDate: pauseStartDate,
+            isPaused: isPaused,
+            modeRaw: selectedMode.rawValue,
+            feelingRaw: selectedFeeling?.rawValue,
+            strength: strength,
+            breathePaceRaw: breathePace.rawValue,
+            easePatternRaw: easePattern.rawValue,
+            offlineSince: offlineSince,
+            lastAlive: (isRunning || isPaused) ? now() : nil,
+            customSoftBeginElapsed: customSoftBeginElapsed,
+            softSnapshot: engine?.softSnapshot(),
+            phaseLengthSeconds: phaseLen > 0 ? phaseLen : nil,
+            lastComfortStrength: comfort > 0 ? comfort : nil,
+            userStrengthFloor: pin > 0 ? pin : nil,
+            mindfulSegments: mindfulSegments.map { .init(start: $0.start, end: $0.end) },
+            mindfulSegmentStart: mindfulSegmentStart
+        )
+        SessionPersistenceStore.save(snapshot, to: defaults)
     }
 
     private func clearPersistedSession() {
-        let d = defaults
-        for key in [PersistKey.startDate, PersistKey.totalDuration, PersistKey.pauseTime,
-                    PersistKey.pauseStartDate, PersistKey.isPaused, PersistKey.mode,
-                    PersistKey.feeling, PersistKey.strength,
-                    PersistKey.breathePace, PersistKey.easePattern,
-                    PersistKey.customSoftBeginElapsed, PersistKey.softSnapshot,
-                    PersistKey.phaseLengthSeconds, PersistKey.lastComfortStrength,
-                    PersistKey.userStrengthFloor,
-                    PersistKey.mindfulSegments, PersistKey.mindfulSegmentStart,
-                    PersistKey.offlineSince, PersistKey.lastAlive] {
-            d.removeObject(forKey: key)
-        }
+        SessionPersistenceStore.clear(from: defaults)
         offlineSince = nil
     }
 
@@ -2207,6 +2290,9 @@ final class SessionViewModel: ObservableObject {
     /// Wall timer finished while app was dead — same side-effects as stop(.completed)
     /// without a live engine: history, mindful minutes, banner, durable hardware off.
     private func finalizeExpiredSession(planned: Int, mode: StimulationMode, strengthSnapshot: Int) {
+        // Hydrate persisted segments before closing so pause gaps are honored in HealthKit.
+        loadMindfulSegmentsFromDefaults()
+        let wallNow = now()
         // Snapshot before clear — late open must not write practice ending at "now"
         let startSnap = sessionStartDate
         let pauseSnap = accumulatedPauseTime
@@ -2214,9 +2300,10 @@ final class SessionViewModel: ObservableObject {
             if let start = startSnap {
                 return start.addingTimeInterval(TimeInterval(planned) + pauseSnap)
             }
-            return Date()
+            return wallNow
         }()
-        closeMindfulSegment(at: min(Date(), practiceEnd))
+        let clampedEnd = min(wallNow, practiceEnd)
+        closeMindfulSegment(at: clampedEnd)
         isRunning = false
         isPaused = false
         remainingSeconds = 0
@@ -2227,6 +2314,8 @@ final class SessionViewModel: ObservableObject {
         pauseStartDate = nil
         backgroundEntryDate = nil
         lastTickElapsed = nil
+        modeMismatchReassertDue = false
+        lastModeReassertAt = nil
         engine = nil
         stimulationActive = false
         effectiveStrength = nil
@@ -2253,7 +2342,8 @@ final class SessionViewModel: ObservableObject {
                 completed: true,
                 breathePace: breathePace,
                 easePattern: easePattern,
-                defaults: defaults
+                defaults: defaults,
+                now: clampedEnd
             )
             recentSessions = SessionHistory.load(defaults: defaults)
         }
@@ -2261,7 +2351,7 @@ final class SessionViewModel: ObservableObject {
             saveMindfulMinutesIfEnabled(
                 mode: mode,
                 durationSeconds: planned,
-                end: min(Date(), practiceEnd)
+                end: clampedEnd
             )
         }
         mindfulSegments = []
@@ -2270,29 +2360,24 @@ final class SessionViewModel: ObservableObject {
     }
 
     private func restoreSessionIfNeeded() {
-        let d = defaults
-        guard let startTimestamp = d.object(forKey: PersistKey.startDate) as? TimeInterval else { return }
+        guard let persisted = SessionPersistenceStore.load(from: defaults) else { return }
 
-        let startDate = Date(timeIntervalSince1970: startTimestamp)
-        let totalDuration = d.integer(forKey: PersistKey.totalDuration)
+        let startDate = persisted.startDate
+        let totalDuration = persisted.totalDuration
         guard totalDuration > 0 else { clearPersistedSession(); return }
 
-        let pauseTime = d.double(forKey: PersistKey.pauseTime)
-        let diskPaused = d.bool(forKey: PersistKey.isPaused)
-        let diskPauseStart: Date? = (d.object(forKey: PersistKey.pauseStartDate) as? TimeInterval)
-            .map { Date(timeIntervalSince1970: $0) }
-        let offlineSinceDisk: Date? = (d.object(forKey: PersistKey.offlineSince) as? TimeInterval)
-            .map { Date(timeIntervalSince1970: $0) }
-        let lastAliveDisk: Date? = (d.object(forKey: PersistKey.lastAlive) as? TimeInterval)
-            .map { Date(timeIntervalSince1970: $0) }
+        let pauseTime = persisted.accumulatedPauseTime
+        let diskPaused = persisted.isPaused
+        let diskPauseStart = persisted.pauseStartDate
+        let offlineSinceDisk = persisted.offlineSince
+        let lastAliveDisk = persisted.lastAlive
 
         // Restore mode/feeling
-        if let modeRaw = d.string(forKey: PersistKey.mode),
-           let mode = StimulationMode(rawValue: modeRaw) {
+        if let mode = StimulationMode(rawValue: persisted.modeRaw) {
             selectedMode = mode
         }
         // Missing key must clear default .stressed — Custom/mode-only restore honesty (R47)
-        if let feelingRaw = d.string(forKey: PersistKey.feeling),
+        if let feelingRaw = persisted.feelingRaw,
            let feeling = AutonomicState(rawValue: feelingRaw) {
             selectedFeeling = feeling
         } else {
@@ -2300,18 +2385,18 @@ final class SessionViewModel: ObservableObject {
         }
         // Normalize legacy modes → primary + options (Still catalog)
         var needsModePersist = normalizeLegacyModeOptions()
-        if let paceRaw = d.string(forKey: PersistKey.breathePace),
+        if let paceRaw = persisted.breathePaceRaw,
            let pace = BreathePace(rawValue: paceRaw) {
             breathePace = pace
         }
-        if let patternRaw = d.string(forKey: PersistKey.easePattern),
+        if let patternRaw = persisted.easePatternRaw,
            let pattern = EasePattern(rawValue: patternRaw) {
             easePattern = pattern
         }
         // Re-normalize after disk pace/pattern so feeling/mode stay aligned
         if normalizeLegacyModeOptions() { needsModePersist = true }
         // Corrupt / missing strength must stay in device UART range 1…9
-        let rawStrength = d.integer(forKey: PersistKey.strength)
+        let rawStrength = persisted.strength
         if (StrengthPresentation.minLevel...StrengthPresentation.maxLevel).contains(rawStrength) {
             strength = rawStrength
         } else {
@@ -2366,9 +2451,12 @@ final class SessionViewModel: ObservableObject {
             sessionWallStart = startDate
             sessionTotalDuration = totalDuration
             modeStatus = "Paused"
-            // Closed segments only while paused (no open practice window)
+            // Close any open pre-crash mindful segment at the freeze/pause boundary so
+            // pre-crash practice is preserved when the user later resumes or completes.
             loadMindfulSegmentsFromDefaults()
-            mindfulSegmentStart = nil
+            if mindfulSegmentStart != nil {
+                closeMindfulSegment(at: pauseStartDate ?? wallNow)
+            }
             // Paused restore — do not force screen awake
             UIApplication.shared.isIdleTimerDisabled = false
             pushLiveActivity(start: true)
@@ -2389,8 +2477,7 @@ final class SessionViewModel: ObservableObject {
             if var eng = engine {
                 seedEngineAnchorsFromDefaults(&eng)
                 // Soft window flag+lastSent (not wall-only rehydrate)
-                if let data = d.data(forKey: PersistKey.softSnapshot),
-                   let snap = try? JSONDecoder().decode(SoftStartSnapshot.self, from: data) {
+                if let snap = persisted.softSnapshot {
                     eng.applySoftSnapshot(snap)
                 }
                 engine = eng
@@ -2402,15 +2489,22 @@ final class SessionViewModel: ObservableObject {
             sessionWallStart = startDate
             lastTickElapsed = nil
 
-            // Hydrate short-blip offline clock if still offline after kill
-            if let offlineTs = d.object(forKey: PersistKey.offlineSince) as? TimeInterval {
-                setOfflineSince(Date(timeIntervalSince1970: offlineTs))
+            // Hydrate short-blip offline clock if still offline after kill.
+            // If cold launch restored a running session while BLE is not yet ready and no
+            // offlineSince was persisted, arm the offline auto-pause window immediately so
+            // a prolonged outage cannot surprise-stimulate later.
+            if let offlineSinceDisk {
+                setOfflineSince(offlineSinceDisk)
+                scheduleOfflineAutoPause()
+                pendingDeactivate = true
+            } else if !ble.isReady {
+                setOfflineSince(lastAliveDisk ?? wallNow)
                 scheduleOfflineAutoPause()
                 pendingDeactivate = true
             }
 
             // Restore Custom soft window if still easing (process-kill mid soft)
-            restoreCustomSoftBeginIfNeeded(defaults: d)
+            restoreCustomSoftBeginIfNeeded(defaults: defaults)
 
             // Ready programs once, while the soft snapshot is still on the engine.
             if ble.isReady {
@@ -2436,14 +2530,9 @@ final class SessionViewModel: ObservableObject {
             // Only arm for true .background (not .inactive launch flash — R50 review).
             if UIApplication.shared.applicationState == .background {
                 isInBackground = true
-                backgroundEntryDate = Date()
-                stopCountdown()
-                beginBackgroundTaskIfNeeded()
-                startBackgroundExpiryWatch()
-                scheduleBLEPing()
+                backgroundEntryDate = now()
+                armBackgroundRunLoops()
                 startKeepalive()
-                // Scene onChange may not fire when launch is already backgrounded
-                scheduleSessionEndAlertIfNeeded()
             } else {
                 startCountdown()
                 startKeepalive()

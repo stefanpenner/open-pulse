@@ -1,5 +1,6 @@
 import Foundation
-import UserNotifications
+import OSLog
+@preconcurrency import UserNotifications
 
 // MARK: - Testable seam (VM lifecycle unit tests)
 
@@ -46,11 +47,13 @@ final class SystemSessionEndNotifier: SessionEndNotifying {
 /// Privacy-first: no network, no tracking, on-device only. Wellness framing only.
 enum SessionEndNotifier {
     static let requestIdentifier = "openpulse.session.end"
+    private static let logger = Logger(subsystem: "io.github.stefanpenner.OpenPulse", category: "Notifications")
 
-    /// Cancel any pending end-of-session alert.
+    /// Cancel any pending or delivered end-of-session alert.
     static func cancel() {
-        UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [requestIdentifier])
+        center.removeDeliveredNotifications(withIdentifiers: [requestIdentifier])
     }
 
     /// Notification body copy (unit-tested, wellness-safe).
@@ -88,7 +91,11 @@ enum SessionEndNotifier {
     static func schedule(endsAt: Date, modeName: String, enabled: Bool, now: Date = Date()) {
         cancel()
         guard let request = request(endsAt: endsAt, modeName: modeName, enabled: enabled, now: now) else { return }
-        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                logger.error("Failed to schedule session end alert: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// The alert to schedule, or nil when disabled or `endsAt` is past. Pure.
@@ -111,11 +118,10 @@ enum SessionEndNotifier {
 
     /// Request alert permission (call when user opts in).
     static func requestAuthorizationIfNeeded(completion: (@Sendable (Bool) -> Void)? = nil) {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
             switch settings.authorizationStatus {
             case .notDetermined:
-                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
                     deliverOnMain(granted, to: completion)
                 }
             case .authorized, .provisional, .ephemeral:

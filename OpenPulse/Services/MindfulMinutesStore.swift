@@ -8,9 +8,9 @@ struct MindfulSessionRange: Equatable, Sendable {
     let end: Date
 
     /// Active seconds only (pause excluded). Placed just before `end`.
-    /// Returns nil when below the 30s meaningful floor.
-    static func sample(activeSeconds: Int, end: Date = Date()) -> MindfulSessionRange? {
-        guard activeSeconds >= 30 else { return nil }
+    /// Returns nil when below `minSeconds` (default 30s meaningful floor).
+    static func sample(activeSeconds: Int, end: Date = Date(), minSeconds: Int = 30) -> MindfulSessionRange? {
+        guard activeSeconds >= minSeconds else { return nil }
         let start = end.addingTimeInterval(-TimeInterval(activeSeconds))
         guard end > start else { return nil }
         return MindfulSessionRange(start: start, end: end)
@@ -38,7 +38,7 @@ struct MindfulSessionRange: Equatable, Sendable {
     ) -> [MindfulSessionRange] {
         let fromSegments = samples(from: segments, minSeconds: minSeconds)
         if !fromSegments.isEmpty { return fromSegments }
-        if let single = sample(activeSeconds: activeSeconds, end: end) {
+        if let single = sample(activeSeconds: activeSeconds, end: end, minSeconds: minSeconds) {
             return [single]
         }
         return []
@@ -58,7 +58,7 @@ protocol MindfulMinutesWriting: AnyObject {
 /// Privacy-first: never reads health data; only writes when the user enables it.
 @MainActor
 final class MindfulMinutesStore: MindfulMinutesWriting {
-    private let store = HKHealthStore()
+    private lazy var store = HKHealthStore()
 
     var isHealthDataAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()

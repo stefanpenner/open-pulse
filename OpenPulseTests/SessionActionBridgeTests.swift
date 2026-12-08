@@ -729,4 +729,30 @@ struct SessionActionBridgeTests {
         )
         #expect(bridge.pending == nil)
     }
+
+    @Test("Unbound pause does not downgrade pending stop")
+    @MainActor func unboundPauseDoesNotDowngradeStop() {
+        let bridge = freshBridge()
+        bridge.requestStop()
+        #expect(bridge.pending == .stop)
+        bridge.requestPause()
+        #expect(bridge.pending == .stop)
+    }
+
+    @Test("Unbound complete respects jetsam lastAlive freeze")
+    @MainActor func unboundCompleteRespectsLastAliveFreeze() {
+        let suite = "test.bridge.lastalive.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        // 10-minute session; app died after 60s (lastAlive = t0 + 60); now is t0 + 900 (past wall end)
+        d.set(t0.timeIntervalSince1970, forKey: "session.startDate")
+        d.set(600, forKey: "session.totalDuration")
+        d.set(0.0, forKey: "session.accumulatedPauseTime")
+        d.set(false, forKey: "session.isPaused")
+        d.set(t0.addingTimeInterval(60).timeIntervalSince1970, forKey: "session.lastAlive")
+
+        let bridge = SessionActionBridge(observeDarwinRelay: false, defaults: d)
+        bridge.now = { t0.addingTimeInterval(900) }
+        #expect(!bridge.requestComplete(), "Jetsam at 60s froze session; must not falsely confirm complete")
+    }
 }

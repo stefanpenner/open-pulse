@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ActionButtonView: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -11,94 +11,102 @@ struct ActionButtonView: View {
         return "idle"
     }
 
-    private var controlSize: CGFloat {
-        dynamicTypeSize.isAccessibilitySize ? 56 : 50
+    private var accentColor: Color {
+        vm.selectedFeeling?.accentColor ?? vm.selectedMode.accentColor
+    }
+
+    private var primaryHeight: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 60 : 52
     }
 
     var body: some View {
         Group {
             if vm.isRunning || vm.isPaused {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    let primaryEnabled = !vm.isPaused || vm.canResume
                     Button(action: { vm.isPaused ? vm.resume() : vm.pause() }) {
-                        Image(systemName: vm.isPaused ? "play.fill" : "pause.fill")
-                            .font(.title3)
-                            .foregroundStyle(.white)
-                            .frame(width: controlSize, height: controlSize)
-                            .contentShape(Circle())
+                        Label(
+                            vm.isPaused ? "Resume" : "Pause",
+                            systemImage: vm.isPaused ? "play.fill" : "pause.fill"
+                        )
+                        .font(Theme.buttonLabel)
+                        .foregroundStyle(vm.isPaused && primaryEnabled ? Theme.onAccentInk : .white)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: primaryHeight)
+                        .contentShape(Capsule())
                     }
-                    .wellnessGlass(.regular.interactive(), in: .circle)
-                    .disabled(vm.isPaused && !vm.canResume)
+                    .buttonStyle(.plain)
+                    .disabled(!primaryEnabled)
+                    .opacity(primaryEnabled ? 1 : 0.45)
+                    .wellnessGlass(
+                        vm.isPaused && primaryEnabled
+                            ? .regular.tint(accentColor).interactive()
+                            : (primaryEnabled ? .regular.interactive() : .regular),
+                        in: .capsule,
+                        solid: vm.isPaused && primaryEnabled ? accentColor : Theme.solidSurfaceElevated
+                    )
+                    .wellnessGlassBorder(
+                        in: .capsule,
+                        color: vm.isPaused && primaryEnabled
+                            ? accentColor.opacity(0.65)
+                            : Theme.surfaceBorderTop
+                    )
                     .accessibilityLabel(vm.isPaused ? "Resume session" : "Pause session")
                     .accessibilityHint(vm.isPaused && !vm.canResume ? "Waiting for device connection" : "")
 
                     Button(action: { vm.stop() }) {
                         Image(systemName: "stop.fill")
-                            .font(.title3)
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(.white)
-                            .frame(width: controlSize, height: controlSize)
+                            .frame(width: primaryHeight, height: primaryHeight)
                             .contentShape(Circle())
                     }
-                    .wellnessGlass(.regular.interactive(), in: .circle)
+                    .buttonStyle(.plain)
+                    .wellnessGlass(.regular.interactive(), in: .circle, solid: Theme.solidSurfaceElevated)
+                    .wellnessGlassBorder(in: .circle)
                     .accessibilityLabel("Stop session")
                     .accessibilityHint("Ends the session and turns the device off")
                 }
             } else {
                 VStack(spacing: 8) {
-                Button(action: { vm.start() }) {
-                    Group {
-                        if vm.canStart {
-                            if dynamicTypeSize.isAccessibilitySize {
-                                VStack(spacing: 2) {
-                                    Text("Start")
-                                        .font(Theme.buttonLabel)
-                                    Text("\(vm.timerMinutes) min")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.white.opacity(0.6))
-                                }
+                    Button(action: { vm.start() }) {
+                        Group {
+                            if vm.canStart {
+                                Text("Start Session")
+                                    .font(Theme.buttonLabel)
+                                    .foregroundStyle(Theme.onAccentInk)
                             } else {
-                                HStack(spacing: 6) {
-                                    Text("Start")
-                                        .font(Theme.buttonLabel)
-                                    Text("\(vm.timerMinutes) min")
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.white.opacity(0.6))
-                                }
+                                Text(vm.startBlockedReason ?? "Waiting…")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.85)
+                                    .multilineTextAlignment(.center)
                             }
-                        } else {
-                            Text(vm.startBlockedReason ?? "Waiting…")
-                                .font(Theme.buttonLabel)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.8)
-                                .multilineTextAlignment(.center)
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: primaryHeight)
+                        .padding(.horizontal, 20)
+                        .contentShape(Capsule())
                     }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: controlSize)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 16)
-                    .contentShape(Capsule())
-                }
-                .disabled(!vm.canStart)
-                .opacity(vm.canStart ? 1 : 0.55)
-                .wellnessGlass(
-                    .regular.tint(vm.canStart ? Theme.accentTeal : Theme.textTertiary).interactive(),
-                    in: .capsule
-                )
-                .accessibilityLabel(vm.canStart ? "Start \(vm.timerMinutes) minute session" : (vm.startBlockedReason ?? "Start unavailable"))
-                .accessibilityHint(
-                    vm.canStart
-                        ? "Begins the \(vm.sessionTitle) session"
-                        : (vm.startBlockedReason ?? "Connect your device to start")
-                )
+                    .buttonStyle(.plain)
+                    .disabled(!vm.canStart)
+                    .modifier(StartButtonSurface(enabled: vm.canStart, accent: accentColor))
+                    .accessibilityLabel(vm.canStart ? "Start \(vm.timerMinutes) minute session" : (vm.startBlockedReason ?? "Start unavailable"))
+                    .accessibilityHint(
+                        vm.canStart
+                            ? "Begins the \(vm.sessionTitle) session"
+                            : (vm.startBlockedReason ?? "Connect your device to start")
+                    )
 
-                if vm.canStart, let hint = BatteryPresentation.startHint(
-                    percent: vm.ble.batteryPercentage, isCharging: vm.ble.isCharging
-                ) {
-                    Label(hint, systemImage: "battery.25percent")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.accentAmber)
-                }
+                    if vm.canStart, let hint = BatteryPresentation.startHint(
+                        percent: vm.ble.batteryPercentage, isCharging: vm.ble.isCharging
+                    ) {
+                        let icon = BatteryPresentation.iconName(percent: vm.ble.batteryPercentage ?? 15)
+                        Label(hint, systemImage: icon)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.accentAmber)
+                    }
                 }
             }
         }
@@ -119,6 +127,26 @@ struct ActionButtonView: View {
             case (_, "idle"): return .impact(weight: .heavy)
             default: return nil
             }
+        }
+    }
+}
+
+/// Luminous mode-accent Liquid Glass when ready; calm muted dark capsule when blocked.
+private struct StartButtonSurface: ViewModifier {
+    let enabled: Bool
+    let accent: Color
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .wellnessGlass(
+                    .regular.tint(accent).interactive(),
+                    in: .capsule,
+                    solid: accent
+                )
+        } else {
+            content
+                .wellnessContentSurface(in: .capsule, color: Theme.solidSurfaceElevated)
         }
     }
 }

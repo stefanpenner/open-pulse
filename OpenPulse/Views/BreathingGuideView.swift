@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct BreathingGuideView: View {
-    @ObservedObject var vm: SessionViewModel
+    var vm: SessionViewModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .largeTitle) private var outerRingSize: CGFloat = 160
@@ -94,30 +94,44 @@ struct BreathingGuideView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            let showingStatusOverride = statusOverride != nil
             // Phase label above circle (title2+ at accessibility sizes)
             Text(phaseLabel)
                 .font(
-                    vm.isPaused
+                    showingStatusOverride
                         ? Theme.statusLabel
                         : (dynamicTypeSize.isAccessibilitySize
                             ? .title2.weight(.regular)
                             : Theme.breathingLabel)
                 )
-                .foregroundStyle(vm.isPaused ? Theme.accentAmber : phaseColor)
+                .foregroundStyle(showingStatusOverride ? Theme.accentAmber : phaseColor)
                 .minimumScaleFactor(0.8)
                 .lineLimit(2)
                 .contentTransition(reduceMotion ? .identity : .interpolate)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: phaseLabel)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: phaseLabel)
+                .accessibilityHidden(true)
 
             ZStack {
+                let orbColor = showingStatusOverride ? Theme.accentAmber : phaseColor
                 // Outer ring — color blends with phase
                 Circle()
-                    .stroke((vm.isPaused ? Theme.accentAmber : phaseColor).opacity(0.12), lineWidth: 1.5)
+                    .stroke(orbColor.opacity(0.18), lineWidth: 1.5)
                     .frame(width: outerRingSize, height: outerRingSize)
 
-                // Breathing circle
+                // Breathing orb — soft radial luminosity
                 Circle()
-                    .fill((vm.isPaused ? Theme.accentAmber : phaseColor).opacity(0.25))
+                    .fill(
+                        RadialGradient(
+                            colors: [orbColor.opacity(0.38), orbColor.opacity(0.14)],
+                            center: .center,
+                            startRadius: 8,
+                            endRadius: breathCircleSize * 0.55
+                        )
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(orbColor.opacity(0.32), lineWidth: 1)
+                    )
                     .frame(width: breathCircleSize, height: breathCircleSize)
                     .scaleEffect(vm.isPaused ? 0.85 : circleScale)
 
@@ -141,14 +155,14 @@ struct BreathingGuideView: View {
                 // Phase countdown number (Dynamic Type)
                 Text(phaseCountdown)
                     .font(.system(.largeTitle, design: .rounded).weight(.light))
-                    .foregroundStyle(vm.isPaused ? Theme.accentAmber : phaseColor)
+                    .foregroundStyle(showingStatusOverride ? Theme.accentAmber : phaseColor)
                     .minimumScaleFactor(0.7)
                     .contentTransition(reduceMotion ? .identity : .numericText())
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: phaseCountdown)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: phaseCountdown)
                     .accessibilityHidden(true)
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 2.0), value: circleScale)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 1.8), value: phaseColor)
+            .animation(reduceMotion ? nil : .linear(duration: 1.0), value: circleScale)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: phaseColor)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(breathingAccessibilityLabel)
             .sensoryFeedback(trigger: phaseLabel) { _, newPhase in
@@ -211,6 +225,8 @@ private struct BreathingProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.06))
                 // Background: cycle pattern showing inhale/hold/exhale/rest phases
                 Canvas { context, size in
                     let total = max(1.0, Double(sessionSeconds))
@@ -225,22 +241,28 @@ private struct BreathingProgressBar: View {
 
                     for i in 0..<cycles {
                         let x = Double(i) * cycleW
-                        let inhaleW = inhaleFrac * cycleW
-                        let holdW = holdFrac * cycleW
-                        let exhaleW = exhaleFrac * cycleW
+                        let inhaleW = max(0, min(inhaleFrac * cycleW, size.width - x))
+                        let holdW = max(0, min(holdFrac * cycleW, size.width - x - inhaleW))
+                        let exhaleW = max(0, min(exhaleFrac * cycleW, size.width - x - inhaleW - holdW))
 
-                        context.fill(
-                            Path(CGRect(x: x, y: 0, width: inhaleW, height: size.height)),
-                            with: .color(Theme.accentPurple.opacity(0.2))
-                        )
-                        context.fill(
-                            Path(CGRect(x: x + inhaleW, y: 0, width: holdW, height: size.height)),
-                            with: .color(Theme.accentAmber.opacity(0.2))
-                        )
-                        context.fill(
-                            Path(CGRect(x: x + inhaleW + holdW, y: 0, width: min(exhaleW, size.width - x - inhaleW - holdW), height: size.height)),
-                            with: .color(Theme.accentCyan.opacity(0.2))
-                        )
+                        if inhaleW > 0 {
+                            context.fill(
+                                Path(CGRect(x: x, y: 0, width: inhaleW, height: size.height)),
+                                with: .color(Theme.accentPurple.opacity(0.2))
+                            )
+                        }
+                        if holdW > 0 {
+                            context.fill(
+                                Path(CGRect(x: x + inhaleW, y: 0, width: holdW, height: size.height)),
+                                with: .color(Theme.accentAmber.opacity(0.2))
+                            )
+                        }
+                        if exhaleW > 0 {
+                            context.fill(
+                                Path(CGRect(x: x + inhaleW + holdW, y: 0, width: exhaleW, height: size.height)),
+                                with: .color(Theme.accentCyan.opacity(0.2))
+                            )
+                        }
                         // Rest segment: no fill (gap between cycles)
                     }
                 }

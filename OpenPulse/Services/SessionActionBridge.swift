@@ -5,7 +5,7 @@ import Foundation
 @MainActor
 final class SessionActionBridge {
     /// Production singleton (App Intents / Live Activity share process).
-    static let shared = SessionActionBridge()
+    static let shared = SessionActionBridge(observeDarwinRelay: true)
 
     /// Max age for deferred Start / Resume (Shortcuts / Island while link down).
     /// Prevents surprise stim when the device connects much later.
@@ -27,13 +27,29 @@ final class SessionActionBridge {
     /// Wall deadline for deferred `.start` / `.resume` (nil when neither pending).
     private var pendingIntentDeadline: Date?
 
+    private let observesDarwinRelay: Bool
+    private let defaults: UserDefaults
+
     /// Clock for TTL tests; production uses wall clock.
     var now: () -> Date = { Date() }
 
     /// Open for unit tests; production uses `shared`.
-    init() {
-        // Widget-extension intents post Darwin notifies; deliver into this process.
-        installIntentRelayObservers()
+    init(observeDarwinRelay: Bool = false, defaults: UserDefaults = .standard) {
+        self.observesDarwinRelay = observeDarwinRelay
+        self.defaults = defaults
+        if observeDarwinRelay {
+            // Widget-extension intents post Darwin notifies; deliver into this process.
+            installIntentRelayObservers()
+        }
+    }
+
+    deinit {
+        if observesDarwinRelay {
+            CFNotificationCenterRemoveEveryObserver(
+                CFNotificationCenterGetDarwinNotifyCenter(),
+                Unmanaged.passUnretained(self).toOpaque()
+            )
+        }
     }
 
     /// Call once when the session UI binds a VM.
@@ -97,7 +113,9 @@ final class SessionActionBridge {
             clearPending()
             return
         }
-        // Unbound only — cold-start race before ContentView binds
+        // Unbound only — cold-start race before ContentView binds.
+        // Never downgrade a pending stop to a pause.
+        guard pending != .stop else { return }
         clearIntentDeadline()
         pending = .pause
     }
@@ -159,7 +177,7 @@ final class SessionActionBridge {
             return
         }
         // Unbound: durable off so HW stops when process restores
-        AppPreferences.setPendingDeactivate(true)
+        AppPreferences.setPendingDeactivate(true, defaults: defaults)
         clearIntentDeadline()
         pending = .stop
     }
@@ -181,7 +199,7 @@ final class SessionActionBridge {
             // Mid-session process death — keep LA; restore will rebind VM
             return false
         }
-        AppPreferences.setPendingDeactivate(true)
+        AppPreferences.setPendingDeactivate(true, defaults: defaults)
         clearIntentDeadline()
         pending = .complete
         return true
@@ -266,23 +284,21 @@ final class SessionActionBridge {
         return .hold
     }
 
-    /// Keys match SessionViewModel.PersistKey (session.*).
+    /// Uses `SessionPersistenceStore` as the single source of truth for session keys.
     private func unboundSessionMayComplete() -> Bool {
-        let d = UserDefaults.standard
+        guard let persisted = SessionPersistenceStore.load(from: defaults) else {
+            return true
+        }
         return LiveActivityEndPolicy.shouldConfirmUnboundComplete(
             now: now(),
-            persistedStart: storedDate(d, key: "session.startDate"),
-            totalDurationSeconds: d.integer(forKey: "session.totalDuration"),
-            accumulatedPause: d.double(forKey: "session.accumulatedPauseTime"),
-            pauseStart: storedDate(d, key: "session.pauseStartDate"),
-            isPaused: d.bool(forKey: "session.isPaused"),
-            offlineSince: storedDate(d, key: "session.offlineSince")
+            persistedStart: persisted.startDate,
+            totalDurationSeconds: persisted.totalDuration,
+            accumulatedPause: persisted.accumulatedPauseTime,
+            pauseStart: persisted.pauseStartDate,
+            isPaused: persisted.isPaused,
+            offlineSince: persisted.offlineSince,
+            lastAlive: persisted.lastAlive
         )
-    }
-
-    private func storedDate(_ defaults: UserDefaults, key: String) -> Date? {
-        (defaults.object(forKey: key) as? TimeInterval)
-            .map { Date(timeIntervalSince1970: $0) }
     }
 
     private func armStartPending() {
